@@ -39,6 +39,7 @@ import 'package:simple_live_app/modules/live_room/live_room_tabs.dart';
 import 'package:simple_live_app/modules/live_room/rank/live_rank_state.dart';
 import 'package:simple_live_app/modules/live_room/room_notice.dart';
 import 'package:simple_live_app/modules/live_room/player/danmaku_pacer.dart';
+import 'package:simple_live_app/modules/live_room/player/kick_relay.dart';
 import 'package:simple_live_app/modules/live_room/player/line_failover.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/picture_guard.dart';
@@ -764,6 +765,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     _roomGeneration++;
     resetPlaybackRecovery();
     lineMemory.clear();
+    _kickFallback.reset();
     _resetPictureFixes();
     //messages.clear();
     clearSuperChats();
@@ -1683,6 +1685,31 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   bool _useHlsRelay(String url) =>
       site.id == Constant.kBiliBili && StreamTuning.isHls(url);
 
+  /// Kick 的直播交给本机中转播放（见 [KickRelaySetting.shouldUse]）
+  bool _useKickRelay(String url) => KickRelaySetting.shouldUse(
+        siteId: site.id,
+        url: url,
+        overridden: site.activeOverride != null,
+        enabled: KickRelaySetting.instance.enabled.value,
+        bypass: _kickFallback.bypass,
+      );
+
+  /// 中转播不稳时这次进直播间改用原地址
+  final RelayFallback _kickFallback = RelayFallback();
+
+  /// 正在播的这一路中转的本机地址；没走中转时为 null
+  String? _kickRelayUrl;
+
+  /// 记下这次打开用的中转；上一次的那一路不再用，马上停掉
+  void _setKickRelay(String? local) {
+    var old = _kickRelayUrl;
+    if (old != null && old != local) {
+      HlsLiveRelay.instance.release(old);
+    }
+    _kickRelayUrl = local;
+    _kickFallback.opened(relayed: local != null);
+  }
+
   DateTime? _lastStreamRestart;
 
   /// 中转发现初始化分段换了（主播重新推流）：ffmpeg 会一直按旧参数解码，重新打开
@@ -1716,6 +1743,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     errorMsg.value = "";
 
     final mediaList = <Media>[];
+    String? kickRelay;
     for (var url in playUrls) {
       var finalUrl = playAddress(url);
       if (_useHlsRelay(url)) {
@@ -1725,6 +1753,17 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
           headers: playHeaders,
           onRestart: _onStreamRestarted,
         );
+      } else if (_useKickRelay(url)) {
+        // Kick 走本机中转：长连接、提前并行下载、边下边给、卡住时续传，见 HlsLiveRelay。
+        // 中转不接（列表取不到、不是支持的格式）时照旧用原地址
+        var local = await HlsLiveRelay.instance.register(
+          finalUrl,
+          headers: playHeaders,
+        );
+        if (local != null) {
+          finalUrl = local;
+          kickRelay ??= local;
+        }
       }
       mediaList.add(Media(finalUrl, httpHeaders: playHeaders));
     }
@@ -1739,10 +1778,16 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     );
     _bufferFloor.clear();
 
-    // 准备的时候换了直播间：不打开原来那个直播间的流
+    // 准备的时候换了直播间：不打开上一个直播间的流。这次登记的中转也不用了
+    // （登记最多要等几秒），停掉，正在播的那一路不动
     if (isClosed || generation != _roomGeneration) {
+      if (kickRelay != null && kickRelay != _kickRelayUrl) {
+        HlsLiveRelay.instance.release(kickRelay);
+      }
       return;
     }
+    // 和 player.open 之间没有 await：记下的中转一定是播放器最后打开的那一路
+    _setKickRelay(kickRelay);
     // 在打开之前记：打开以后紧接着报的错要算在这个列表上
     startLineRound([for (var media in mediaList) media.uri], startIndex);
     await player.open(Playlist(mediaList, index: startIndex));
@@ -1953,15 +1998,26 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       waited < kStallTimeout + kSlowNetworkGrace;
 
   Future<double?> _cacheSpeed() async {
+    double? speed;
     try {
       if (player.platform is NativePlayer) {
         var value =
             await (player.platform as NativePlayer).getProperty('cache-speed');
-        return double.tryParse(value);
+        speed = double.tryParse(value);
       }
     } catch (_) {}
-    return null;
+    return relayAwareSpeed(
+      speed,
+      _kickRelayUrl == null
+          ? null
+          : HlsLiveRelay.instance.speedOf(_kickRelayUrl!),
+    );
   }
+
+  /// 走本机中转时播放器读的是本机：中转还在从上游下载，也算数据还在进来
+  @visibleForTesting
+  static double? relayAwareSpeed(double? player, double? relay) =>
+      relay != null && (player == null || relay > player) ? relay : player;
 
   void _armStallTimer(Duration timeout, DateTime since) {
     _stallTimer?.cancel();
@@ -1994,6 +2050,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
         _stableTimer = Timer(kStableDuration, () {
           if (!player.state.buffering && player.state.playing) {
             recoverAttempts = 0;
+            _kickFallback.stable();
           }
         });
       }
@@ -2137,6 +2194,10 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
           qualites.value = freshQualities;
           currentQuality = index;
           applyPlayUrl(playUrl, freshQualities[index]);
+          if (_kickFallback.onRecover()) {
+            Log.w("Kick 直播加速：连着两次重连，这次进直播间改用原地址");
+            addSysMsg("直播加速连续两次未能恢复，本次改用原地址播放".t);
+          }
           // 连续失败时轮换线路：从上次播起来的那条开始，打不开过的排在最后
           lineMemory.useFor(_lineKey);
           currentLineIndex = lineMemory.pick(attempt, playUrl.urls.length);
@@ -3462,6 +3523,8 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     // 清除全部消息
     resetPlaybackRecovery();
     lineMemory.clear();
+    _kickFallback.reset();
+    _setKickRelay(null);
     _playlistAddresses = const [];
     _resetPictureFixes();
     liveDanmaku.stop();
@@ -3683,6 +3746,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     chatSearchInputController.dispose();
     chatSearchFocusNode.dispose();
     disposePlaybackWatchdog();
+    _setKickRelay(null);
     livePause.dispose();
     _relayServedSubscription?.cancel();
     _scTimer?.cancel();

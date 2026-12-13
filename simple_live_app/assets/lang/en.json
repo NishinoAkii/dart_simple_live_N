@@ -2199,5 +2199,8 @@
  "正在看直播时，分享或点击的直播间链接直接打开；关闭时先询问": "While watching, a shared or clicked room link opens right away. When off, you are asked first",
  "正在看直播，要换到链接里的直播间吗？": "You are watching a stream. Switch to the room in the link?",
  "打开链接": "Open link",
- "切换": "Switch"
+ "切换": "Switch",
+ "Kick 直播加速": "Kick stream acceleration",
+ "经本机中转播放 Kick 直播：提前下载分段，连接中断时自动续传。刷新或重新进入直播间后生效": "Plays Kick streams through a local relay: segments are downloaded ahead and an interrupted connection resumes automatically. Takes effect after refreshing or re-entering the room",
+ "直播加速连续两次未能恢复，本次改用原地址播放": "Acceleration failed to recover twice in a row. Playing from the original address for this visit"
 }

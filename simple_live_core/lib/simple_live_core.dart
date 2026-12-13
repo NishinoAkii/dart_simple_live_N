@@ -61,6 +61,8 @@ export 'src/common/bili_cookie.dart';
 export 'src/common/huya_cookie.dart';
 export 'src/common/hls_fix_relay.dart' show HlsFixRelay, rewriteHlsPlaylist;
 export 'src/common/hls_segment_relay.dart' show HlsSegmentRelay;
+export 'src/common/hls_live_relay.dart'
+    show HlsLiveRelay, HlsLiveRelayStats, HlsLiveRelayTimings;
 export 'src/model/live_message.dart';
 export 'src/danmaku/bilibili_danmaku.dart';
 export 'src/danmaku/bilibili_history.dart';

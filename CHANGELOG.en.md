@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.28.2 (12805)
+
+### Improved
+
+- Kick live streams play much more smoothly.
+
+### Fixed
+
+- Fixed some minor issues.
+
 ## 1.28.0 (12803)
 
 ### New

@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/capture/capture_settings.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/kick_relay.dart';
 import 'package:simple_live_app/app/volume_boost.dart';
 import 'package:simple_live_app/widgets/settings/capture_settings_view.dart';
 import 'package:simple_live_app/widgets/settings/catch_up_settings.dart';
@@ -165,6 +166,16 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     onChanged: (e) {
                       controller.setPlayerForceHttps(e);
                     },
+                  ),
+                ),
+                AppStyle.divider,
+                Obx(
+                  () => SettingsSwitch(
+                    title: "Kick 直播加速".t,
+                    subtitle:
+                        "经本机中转播放 Kick 直播：提前下载分段，连接中断时自动续传。刷新或重新进入直播间后生效".t,
+                    value: KickRelaySetting.instance.enabled.value,
+                    onChanged: KickRelaySetting.instance.set,
                   ),
                 ),
                 AppStyle.divider,

@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/gpu_preference.dart';
 import 'package:simple_live_app/app/multi_window/window_set.dart';
 import 'package:simple_live_app/app/window_memory.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
+import 'package:simple_live_app/modules/live_room/player/kick_relay.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/services/app_update/installers/ios_installer.dart';
@@ -195,6 +196,8 @@ class SyncCompat {
     ...FollowViewSettings.storageKeys,
     // 与其他应用同时播放
     LocalStorageService.kPlayWithOthers,
+    // Kick 直播加速：各设备的网络不同
+    ...KickRelaySetting.storageKeys,
     // 记住窗口（开关、主窗口和小窗的位置）、显卡偏好
     ...WindowMemory.storageKeys,
     // 多开窗口：上次的一组和各主窗口直播间的那一组（直播间、位置）、每个编号的位置和
