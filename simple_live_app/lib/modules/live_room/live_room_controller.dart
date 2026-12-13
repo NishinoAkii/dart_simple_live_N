@@ -122,6 +122,9 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       site.id == Constant.kHuya ||
       (site.script?.hasSuperChat ?? false);
 
+  /// 直播间显示回放页（直播源 v1 不支持回放）
+  bool get supportsReplay => !site.isScript && site.liveSite is LiveReplaySite;
+
   /// 直播间显示礼物页（内置平台都会解析礼物，直播源不支持）
   bool get supportsGifts => !site.isScript;
 
@@ -2517,6 +2520,22 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
         await _setPlaybackRate(1.0);
         return;
       }
+      // Kick 走中转时看最近几段下载得有多快：只是勉强跟得上就先不追，缓冲留着
+      var relay = _kickRelayUrl;
+      var supply = relay == null ? null : HlsLiveRelay.instance.supplyOf(relay);
+      if (CatchUpPolicy.supplyTight(supply?.ratio)) {
+        if (_catchingUp) {
+          Log.i(
+            "追帧：最近几段的下载速度是播放的 "
+            "${supply!.ratio.toStringAsFixed(1)} 倍，先不追",
+          );
+        }
+        _catchingUp = false;
+        _bufferFloor.clear();
+        _catchUpHoldUntil = DateTime.now().add(CatchUpPolicy.relayHold);
+        await _setPlaybackRate(1.0);
+        return;
+      }
       var ahead = await _bufferedAheadSeconds();
       if (ahead == null) {
         return;
@@ -2529,12 +2548,19 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
         await _setPlaybackRate(1.0);
         return;
       }
+      var target = CatchUpPolicy.targetFor(
+        settings.liveCatchUpTarget.value,
+        hls: _playingHls,
+      );
+      if (supply != null) {
+        target = CatchUpPolicy.relayTarget(
+          target,
+          segmentSeconds: supply.segmentSeconds,
+        );
+      }
       var decision = CatchUpPolicy.decide(
         ahead: floor,
-        target: CatchUpPolicy.targetFor(
-          settings.liveCatchUpTarget.value,
-          hls: _playingHls,
-        ),
+        target: target,
         maxRate: settings.liveCatchUpMaxRate.value,
         catchingUp: _catchingUp,
       );
@@ -2648,6 +2674,13 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     await FollowService.instance.unfollow(user, localOnly: localOnly);
     followed.value = false;
     EventBus.instance.emit(Constant.kUpdateFollow, id);
+  }
+
+  /// 打开直播回放前暂停直播，避免两路声音同时播放（暂停期间断流也不重连）
+  void pauseForReplay() {
+    if (player.state.playing) {
+      pauseLive();
+    }
   }
 
   void share() {

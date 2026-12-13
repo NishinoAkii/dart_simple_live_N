@@ -128,7 +128,7 @@ void main() {
       tester.view.physicalSize = const Size(360, 640);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      var tabs = liveRoomTabs(superChat: true, gifts: true);
+      var tabs = liveRoomTabs(superChat: true, gifts: true, replay: true);
       // 榜单不再是单独的标签
       expect(LiveRoomTab.values.map((e) => e.name), isNot(contains("rank")));
       await tester.pumpWidget(
@@ -200,7 +200,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      var tabs = liveRoomTabs(superChat: false, gifts: true);
+      var tabs = liveRoomTabs(superChat: false, gifts: true, replay: false);
       // 和直播间的 openRank 一样：先切到榜单，再切到礼物页
       void openRank() {
         rankSelected.value = true;

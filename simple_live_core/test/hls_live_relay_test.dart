@@ -37,6 +37,9 @@ class _Upstream {
   final Map<int, List<String?>> ranges = {};
   final List<HttpHeaders> seen = [];
 
+  /// 各段的每次请求是从哪个连接来的（对方的端口）
+  final Map<int, List<int>> ports = {};
+
   /// 这些段回这个状态码（[statusFor] 的优先）
   final Map<int, int> status = {};
 
@@ -57,6 +60,15 @@ class _Upstream {
 
   /// 这些段发一半以后停这么久再发剩下的
   final Map<int, Duration> pauseHalf = {};
+
+  /// 这些段的头几次请求（默认第一次）发得很慢：每 20 毫秒发这么多字节
+  final Map<int, int> dripBytes = {};
+  final Map<int, int> dripTimes = {};
+
+  /// 这些段的头几次请求（默认第一次）：响应自己写，状态行和响应头照这里的写
+  /// （HttpResponse 写不出重复的响应头），后面接长度和整段内容
+  final Map<int, List<String>> rawHead = {};
+  final Map<int, int> rawHeadTimes = {};
 
   /// 不认 Range（总是整段给）
   bool ignoreRange = false;
@@ -132,6 +144,7 @@ class _Upstream {
     var time = requests[n] = (requests[n] ?? 0) + 1;
     var range = request.headers.value("range");
     (ranges[n] ??= []).add(range);
+    (ports[n] ??= []).add(request.connectionInfo?.remotePort ?? 0);
     seen.add(request.headers);
     var delay = headerDelay[n];
     if (delay != null && time <= (headerDelayTimes[n] ?? 1)) {
@@ -144,6 +157,24 @@ class _Upstream {
       return;
     }
     var data = body(n, size);
+    var raw = rawHead[n];
+    if (raw != null && time <= (rawHeadTimes[n] ?? 1)) {
+      var socket = await response.detachSocket(writeHeaders: false);
+      socket.add(
+        ascii.encode(
+          "${raw.join("\r\n")}\r\n"
+          "content-length: ${data.length}\r\nconnection: close\r\n\r\n",
+        ),
+      );
+      socket.add(data);
+      try {
+        await socket.close();
+      } catch (_) {
+        // 中转那边先断开了
+      }
+      socket.destroy();
+      return;
+    }
     var from = 0;
     if (range != null && !ignoreRange) {
       from = int.parse(RegExp(r"bytes=(\d+)-").firstMatch(range)!.group(1)!);
@@ -184,6 +215,32 @@ class _Upstream {
         socket.add(sent);
       }
       await socket.flush();
+      socket.destroy();
+      return;
+    }
+    var drip = dripBytes[n];
+    if (drip != null && time <= (dripTimes[n] ?? 1)) {
+      // HttpResponse 攒够 8 KB 再往外发；这里要一点一点发，响应自己写
+      var socket = await response.detachSocket(writeHeaders: false);
+      var partial = range != null && !ignoreRange;
+      socket.add(
+        ascii.encode(
+          "${partial ? "HTTP/1.1 206 Partial Content\r\n"
+                    "content-range: bytes $from-${size - 1}/*\r\n" : "HTTP/1.1 200 OK\r\n"}"
+          "content-length: ${part.length}\r\nconnection: close\r\n\r\n",
+        ),
+      );
+      try {
+        for (var at = 0; at < part.length; at += drip) {
+          var end = at + drip > part.length ? part.length : at + drip;
+          socket.add(Uint8List.sublistView(part, at, end));
+          await socket.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        await socket.close();
+      } catch (_) {
+        // 中转那边先断开了
+      }
       socket.destroy();
       return;
     }
@@ -266,6 +323,27 @@ const _fast = HlsLiveRelayTimings(
   playlistDead: Duration(milliseconds: 400),
 );
 
+/// 看“下得慢”的测试用：“不动了换连接”的时间调长，免得先被它接走
+const _racing = HlsLiveRelayTimings(
+  firstFetch: Duration(seconds: 2),
+  playlistTimeout: Duration(seconds: 2),
+  pollLead: Duration.zero,
+  pollMin: Duration(milliseconds: 30),
+  pollMax: Duration(milliseconds: 30),
+  hold: Duration(milliseconds: 600),
+  holdAfter: Duration.zero,
+  hedge: Duration(milliseconds: 400),
+  headerTimeout: Duration(milliseconds: 900),
+  stall: Duration(seconds: 2),
+  raceAfter: Duration(milliseconds: 200),
+  raceCheck: Duration(milliseconds: 40),
+  raceHold: Duration(seconds: 20),
+  retryGap: Duration(milliseconds: 20),
+  segmentBudget: Duration(seconds: 6),
+  responseDeadline: Duration(seconds: 6),
+  idle: Duration(seconds: 30),
+);
+
 void main() {
   late _Upstream upstream;
   var relay = HlsLiveRelay.instance;
@@ -283,6 +361,7 @@ void main() {
     await upstream.stop();
     HlsLiveRelay.timings = const HlsLiveRelayTimings();
     HlsLiveRelay.startHold = 1;
+    HlsLiveRelay.maxLag = const Duration(seconds: 45);
   });
 
   group('解析上游列表', () {
@@ -701,6 +780,46 @@ void main() {
       expect(watch.elapsedMilliseconds, lessThan(4000));
       expect(relay.statsOf(local)!.cut, 1);
     });
+
+    test('同一个响应头出现两次：照常下载，不让分段一直挂着', () async {
+      upstream
+        ..rawHead[100] = [
+          "HTTP/1.1 200 OK",
+          "x-amz-cf-pop: NRT57-P2",
+          "x-amz-cf-pop: NRT57-P2",
+          "x-served-by: a",
+          "x-served-by: b",
+        ]
+        ..rawHeadTimes[100] = 1000;
+      var local = (await relay.register(upstream.url))!;
+      var watch = Stopwatch()..start();
+      var response = await _get(_segUrl(local, "seg/100.ts"));
+      expect(response.status, 200);
+      expect(response.body, _Upstream.body(100, upstream.size));
+      expect(watch.elapsedMilliseconds, lessThan(1000));
+      expect(upstream.requests[100], 1);
+      var stats = relay.statsOf(local)!;
+      expect(stats.retries, 0);
+      expect(stats.failed, 0);
+    });
+
+    test('Content-Range 写得不合规：这个响应不用，重试后分段完整', () async {
+      upstream.rawHead[100] = [
+        "HTTP/1.1 206 Partial Content",
+        "content-range: bytes 99999999999999999999999999-1/*",
+        "content-range: bytes 0-1/*",
+      ];
+      var local = (await relay.register(upstream.url))!;
+      var watch = Stopwatch()..start();
+      var response = await _get(_segUrl(local, "seg/100.ts"));
+      expect(response.status, 200);
+      expect(response.body, _Upstream.body(100, upstream.size));
+      expect(watch.elapsedMilliseconds, lessThan(1000));
+      expect(upstream.requests[100], 2);
+      var stats = relay.statsOf(local)!;
+      expect(stats.retries, 1);
+      expect(stats.failed, 0);
+    });
   });
 
   group('列表', () {
@@ -931,6 +1050,197 @@ void main() {
       await _until(() => relay.statsOf(local) != null, ms: 100);
       await Future<void>.delayed(const Duration(milliseconds: 150));
       expect((await _get(local)).status, 502);
+    });
+  });
+
+  group('下得慢', () {
+    test('连接没断但很慢：再开一个连接从当时的位置接着下，分段完整', () async {
+      HlsLiveRelay.timings = _racing;
+      // 每秒约 1 万字节；4 万字节的分段时长 2 秒，播放要每秒 2 万
+      upstream.dripBytes[100] = 200;
+      var local = (await relay.register(upstream.url))!;
+      await _until(() => relay.statsOf(local)!.segments == 3);
+      var watch = Stopwatch()..start();
+      var response = await _get(_segUrl(local, "seg/100.ts"));
+      expect(response.body, _Upstream.body(100, upstream.size));
+      // 只靠原来的连接要 4 秒
+      expect(watch.elapsedMilliseconds, lessThan(1500));
+      expect(upstream.requests[100], 2);
+      expect(upstream.ranges[100]!.first, isNull);
+      expect(upstream.ranges[100]!.last, startsWith("bytes="));
+      var stats = relay.statsOf(local)!;
+      expect(stats.races, 1);
+      expect(stats.raceWins, 1);
+      expect(stats.stalls, 0);
+      expect(stats.retries, 0);
+      expect(stats.failed, 0);
+    });
+
+    test('另开的一定是新连接，接上以后留着的旧连接不再用', () async {
+      HlsLiveRelay.timings = _racing;
+      upstream.dripBytes[100] = 200;
+      var local = (await relay.register(upstream.url))!;
+      await _until(() => relay.statsOf(local)!.segments == 3);
+      // 开头下载的几段用过的连接都还留着
+      var old = {for (var list in upstream.ports.values) ...list};
+      await _get(_segUrl(local, "seg/100.ts"));
+      expect(relay.statsOf(local)!.raceWins, 1);
+      var racer = upstream.ports[100]!.last;
+      expect(old, isNot(contains(racer)));
+      // 之后下载的分段也不走旧连接
+      upstream.first = 104;
+      await _get(_segUrl(local, "seg/105.ts"));
+      await _until(() => upstream.requests[108] == 1);
+      for (var n = 106; n < 109; n++) {
+        expect(old, isNot(contains(upstream.ports[n]!.single)), reason: "$n");
+      }
+    });
+
+    test('上游不认 Range：新开的连接整段从头下，已有的部分不重复给', () async {
+      HlsLiveRelay.timings = _racing;
+      upstream
+        ..dripBytes[100] = 200
+        ..ignoreRange = true;
+      var local = (await relay.register(upstream.url))!;
+      await _until(() => relay.statsOf(local)!.segments == 3);
+      var watch = Stopwatch()..start();
+      var response = await _get(_segUrl(local, "seg/100.ts"));
+      expect(response.body, _Upstream.body(100, upstream.size));
+      expect(watch.elapsedMilliseconds, lessThan(1500));
+      expect(upstream.requests[100], 2);
+      expect(relay.statsOf(local)!.raceWins, 1);
+    });
+
+    test('新开的连接没有更快：用原来的下完，一段时间内不再开', () async {
+      HlsLiveRelay.timings = _racing;
+      // 两次请求都慢：每秒不到 3000 字节，播放要每秒 4000
+      upstream
+        ..size = 8000
+        ..dripBytes.addAll({100: 60, 101: 60})
+        ..dripTimes.addAll({100: 2, 101: 2});
+      var local = (await relay.register(upstream.url))!;
+      await _until(() => relay.statsOf(local)!.segments == 3);
+      var response = await _get(_segUrl(local, "seg/100.ts"));
+      expect(response.body, _Upstream.body(100, upstream.size));
+      expect(upstream.requests[100], 2);
+      var stats = relay.statsOf(local)!;
+      expect(stats.races, 1);
+      expect(stats.raceWins, 0);
+      expect(stats.late, greaterThanOrEqualTo(1));
+      // 下一段也慢：还在“不再开”的时间里
+      var next = await _get(_segUrl(local, "seg/101.ts"));
+      expect(next.body, _Upstream.body(101, upstream.size));
+      expect(upstream.requests[101], 1);
+      expect(relay.statsOf(local)!.races, 1);
+    });
+
+    test('新开的请求报错：不算数，原来的照常下完', () async {
+      HlsLiveRelay.timings = _racing;
+      upstream
+        ..size = 8000
+        ..dripBytes[100] = 60
+        ..statusFor = (n, uri) =>
+            n == 100 && upstream.requests[100] == 2 ? 500 : null;
+      var local = (await relay.register(upstream.url))!;
+      await _until(() => relay.statsOf(local)!.segments == 3);
+      var response = await _get(_segUrl(local, "seg/100.ts"));
+      expect(response.body, _Upstream.body(100, upstream.size));
+      expect(upstream.requests[100], 2);
+      var stats = relay.statsOf(local)!;
+      expect(stats.races, 1);
+      expect(stats.raceWins, 0);
+      expect(stats.retries, 0);
+      expect(stats.failed, 0);
+    });
+
+    test('刚打开时有一个连接特别慢：那一段再开连接，不拖住开头', () async {
+      HlsLiveRelay.timings = _racing;
+      upstream.dripBytes[103] = 200;
+      var watch = Stopwatch()..start();
+      var local = (await relay.register(upstream.url))!;
+      await _until(() => relay.statsOf(local)!.segments == 3, ms: 2500);
+      expect(watch.elapsedMilliseconds, lessThan(1800));
+      expect(upstream.requests[103], 2);
+      expect(relay.statsOf(local)!.raceWins, 1);
+      var response = await _get(_segUrl(local, "seg/103.ts"));
+      expect(response.body, _Upstream.body(103, upstream.size));
+    });
+
+    test('最近几段下载得有多快', () async {
+      var local = (await relay.register(upstream.url))!;
+      await _until(() => relay.statsOf(local)!.segments == 3);
+      var supply = relay.supplyOf(local)!;
+      expect(supply.segmentSeconds, 2.0);
+      expect(supply.ratio, greaterThan(2));
+      expect(relay.supplyOf("http://127.0.0.1:1/hlsl/none/index.m3u8"), isNull);
+    });
+
+    test('正在下的分段已经比它的时长还久：不等下完就算慢', () async {
+      // 不让它另开连接、也不当成不动：就看这一段慢慢下
+      HlsLiveRelay.timings = const HlsLiveRelayTimings(
+        pollMin: Duration(milliseconds: 30),
+        pollMax: Duration(milliseconds: 30),
+        stall: Duration(seconds: 5),
+        raceAfter: Duration(seconds: 30),
+      );
+      upstream
+        ..size = 8000
+        ..dripBytes[100] = 40;
+      var local = (await relay.register(upstream.url))!;
+      await _until(() => relay.statsOf(local)!.segments == 3);
+      var reading = _get(_segUrl(local, "seg/100.ts"));
+      await Future<void>.delayed(const Duration(milliseconds: 2600));
+      expect(relay.supplyOf(local)!.ratio, lessThan(1));
+      expect((await reading).body, _Upstream.body(100, upstream.size));
+      expect(relay.statsOf(local)!.late, 1);
+    });
+  });
+
+  group('播放器落后', () {
+    test('它要读的分段滑出上游列表：照样列着，接着读得到', () async {
+      var local = (await relay.register(upstream.url))!;
+      await _text(local);
+      await _get(_segUrl(local, "seg/100.ts"));
+      var before = upstream.playlistRequests;
+      upstream.first = 104;
+      await _until(() => upstream.playlistRequests >= before + 2);
+      var text = await _text(local);
+      expect(text, contains("#EXT-X-MEDIA-SEQUENCE:100"));
+      expect(_segments(text), [for (var n = 100; n < 110; n++) "seg/$n.ts"]);
+      var response = await _get(_segUrl(local, "seg/101.ts"));
+      expect(response.body, _Upstream.body(101, upstream.size));
+      // 读过去以后，前面的不再列
+      await _get(_segUrl(local, "seg/107.ts"));
+      expect(_segments(await _text(local)).first, "seg/104.ts");
+    });
+
+    test('落后太多：照上游的列，让它跳到列表开头', () async {
+      HlsLiveRelay.maxLag = const Duration(seconds: 10);
+      var local = (await relay.register(upstream.url))!;
+      await _text(local);
+      await _get(_segUrl(local, "seg/100.ts"));
+      var before = upstream.playlistRequests;
+      upstream.first = 104;
+      await _until(() => upstream.playlistRequests >= before + 2);
+      var text = await _text(local);
+      expect(text, contains("#EXT-X-MEDIA-SEQUENCE:104"));
+      expect(_segments(text), [for (var n = 104; n < 110; n++) "seg/$n.ts"]);
+    });
+
+    test('照样列着的分段上游已经删了：读它得到 404，后面的照常', () async {
+      upstream.status[102] = 404;
+      var local = (await relay.register(upstream.url))!;
+      await _text(local);
+      await _get(_segUrl(local, "seg/100.ts"));
+      await _until(() => upstream.requests[102] == 1);
+      var before = upstream.playlistRequests;
+      upstream.first = 104;
+      await _until(() => upstream.playlistRequests >= before + 2);
+      expect(_segments(await _text(local)).first, "seg/100.ts");
+      expect((await _get(_segUrl(local, "seg/102.ts"))).status, 404);
+      var response = await _get(_segUrl(local, "seg/103.ts"));
+      expect(response.body, _Upstream.body(103, upstream.size));
+      expect(upstream.requests[102], 1);
     });
   });
 

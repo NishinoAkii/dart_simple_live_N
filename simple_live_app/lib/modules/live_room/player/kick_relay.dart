@@ -2,6 +2,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/modules/live_room/player/stream_tuning.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
+import 'package:simple_live_core/simple_live_core.dart';
 
 /// “Kick 直播加速”的开关：Kick 的直播经本机中转播放（见 core 的 HlsLiveRelay）。
 /// 默认开。只存本机，不进备份和同步（见 SyncCompat.localOnlySettingKeys）：各设备的网络不同；
@@ -14,9 +15,14 @@ class KickRelaySetting {
       _instance ??= KickRelaySetting._().._load();
 
   static const String kKickLiveRelay = "KickLiveRelay";
-  static const List<String> storageKeys = [kKickLiveRelay];
+  static const String kKickSmartDns = "KickSmartDns";
+  static const List<String> storageKeys = [kKickLiveRelay, kKickSmartDns];
 
   final enabled = true.obs;
+
+  /// “Kick 节点优选”：中转下载视频分段时，在几家 DNS 给的节点里用连得最快的
+  /// （见 core 的 SmartDns）。默认开，只在走中转时有用
+  final smartDns = true.obs;
 
   static LocalStorageService? get _storage =>
       Get.isRegistered<LocalStorageService>()
@@ -25,11 +31,20 @@ class KickRelaySetting {
 
   void _load() {
     enabled.value = _storage?.getValue(kKickLiveRelay, true) ?? true;
+    smartDns.value = _storage?.getValue(kKickSmartDns, true) ?? true;
+    HlsLiveRelay.smartDns = smartDns.value;
   }
 
   void set(bool value) {
     enabled.value = value;
     _storage?.setValue(kKickLiveRelay, value);
+  }
+
+  /// 马上生效：之后新开的连接照新的来
+  void setSmartDns(bool value) {
+    smartDns.value = value;
+    HlsLiveRelay.smartDns = value;
+    _storage?.setValue(kKickSmartDns, value);
   }
 
   /// 这条线路走不走中转：Kick 自带的实现（没被直播源修正替换）的 HLS 地址，开关开着，

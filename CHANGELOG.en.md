@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.28.3 (12806)
+
+### New
+
+- Kick rooms have a new Replays tab for browsing and playing the streamer's past broadcasts and clips, with the chat shown alongside. The tab also works while the room is offline. The replay player can take screenshots, record the screen and export danmaku (ASS).
+- Kick edge selection looks up Kick video servers through Alibaba and Google public DNS and uses the fastest one. Lookups carry no account data, and it works on direct connections only. On by default; turn it off in Room settings.
+
+### Improved
+
+- Kick live streams switch to a new connection when the current one slows down, so playback is smoother at startup and during long sessions.
+- Kick keeps more buffer while catch-up is on.
+
+### Fixed
+
+- Fixed slow brightness response when swiping on iOS.
+- Fixed brightness and volume swipes on the video not working properly on phones in portrait.
+
 ## 1.28.2 (12805)
 
 ### Improved

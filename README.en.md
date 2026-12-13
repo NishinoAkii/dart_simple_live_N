@@ -22,6 +22,7 @@ simple_live_N is a modified version of [Simple Live](https://github.com/xiaoyaoc
 - [Live source subscriptions](https://github.com/NishinoAkii/dart_simple_live_N-sources/blob/main/README.en.md): each platform is added by its own script, which can be updated without reinstalling the app; "Update all" checks and updates every subscribed live source at once.
 - Quality and login: you can choose whether quality and stream requests use your logged-in account, which gives access to qualities that require a login; when a platform provides a different quality from the one selected, a notice appears in the chat. YouTube live supports 1440p and 4K.
 - Catch-up speed: when the picture falls behind, playback speeds up slightly to return close to real time.
+- Kick replays: watch the streamer's past broadcasts and clips in the room's Replays tab, with the chat shown alongside. You can take screenshots, record the screen and export danmaku while watching.
 - Sync between devices: follows, watch history, settings and live source subscriptions sync over WebDAV or the LAN, with times converted between time zones.
 - Danmaku in picture-in-picture: the floating window on Android and iOS can show danmaku, with its own style settings.
 - Windows multi-window: up to 6 live rooms at once, with video rendered directly through Direct3D 11 for lower CPU use.

@@ -698,11 +698,12 @@ mixin PlayerGestureControlMixin
   var verStartPosition = 0.0;
   var _dragRange = 1.0;
   var _brightnessReady = false;
+  var _volumeReady = false;
 
   DelayedThrottle? throttle;
 
-  /// 竖向手势开始。手机按整个屏幕算；电脑上画面只占窗口的一部分，按 [area] 算，
-  /// 只有手指和触控笔能触发
+  /// 竖向手势开始。按播放画面 [area] 算（手机竖屏时画面只占屏幕上面一块），见
+  /// [PlayerDragAdjust.targetAt]；电脑上只有手指和触控笔能触发
   void onVerticalDragStart(DragStartDetails details, {Size? area}) async {
     if (lockControlsState.value && fullScreenState.value) {
       return;
@@ -710,41 +711,44 @@ mixin PlayerGestureControlMixin
     if (!PlayerDragAdjust.accepts(details.kind)) {
       return;
     }
-
-    final mobile = Platform.isAndroid || Platform.isIOS;
-    final position = mobile ? details.globalPosition : details.localPosition;
-    final height = mobile ? Get.height : (area?.height ?? Get.height);
-    final width = mobile ? Get.width : (area?.width ?? Get.width);
-    final dy = position.dy;
-    // 开始位置必须是中间2/4的位置
-    if (dy < height * 0.25 || dy > height * 0.75) {
+    final size = area ?? Size(Get.width, Get.height);
+    final position = details.localPosition;
+    final target = PlayerDragAdjust.targetAt(position, size);
+    if (target == null) {
       return;
     }
 
-    verStartPosition = dy;
-    _dragRange = height * 0.5;
-    leftVerticalDrag = position.dx < width / 2;
+    verStartPosition = position.dy;
+    _dragRange = size.height * 0.5;
+    leftVerticalDrag = target == PlayerDragTarget.brightness;
+    // 读到这次的起始值以前不调，免得用上一次滑动留下的值
+    _brightnessReady = false;
+    _volumeReady = false;
 
     throttle = DelayedThrottle(200);
 
     verticalDragging = true;
     showGestureTip.value = true;
-    if (PlayerDragAdjust.usesSystemVolume) {
-      _currentVolume =
-          VolumeBoost.phoneStart(await VolumeController.instance.getVolume());
-    } else {
-      _currentVolume = AppSettingsController.instance.playerVolume.value / 100;
-    }
     if (leftVerticalDrag) {
-      _brightnessReady = false;
       var brightness = await PlayerDragAdjust.readBrightness();
+      if (!verticalDragging) {
+        return;
+      }
       if (brightness == null) {
         gestureTipText.value = "这台设备不能调亮度".t;
         return;
       }
       _currentBrightness = brightness;
       _brightnessReady = true;
+      return;
     }
+    if (PlayerDragAdjust.usesSystemVolume) {
+      _currentVolume =
+          VolumeBoost.phoneStart(await VolumeController.instance.getVolume());
+    } else {
+      _currentVolume = AppSettingsController.instance.playerVolume.value / 100;
+    }
+    _volumeReady = true;
   }
 
   /// 竖向手势更新
@@ -753,8 +757,7 @@ mixin PlayerGestureControlMixin
       return;
     }
     if (verticalDragging == false) return;
-    final mobile = Platform.isAndroid || Platform.isIOS;
-    final dy = mobile ? e.globalPosition.dy : e.localPosition.dy;
+    final dy = e.localPosition.dy;
     //String text = "";
     //double value = 0.0;
 
@@ -770,6 +773,9 @@ mixin PlayerGestureControlMixin
   int lastVolume = -1; // it's ok to be -1
 
   void setGestureVolume(double dy) {
+    if (!_volumeReady) {
+      return;
+    }
     double value = 0.0;
     double seek;
     if (dy > verStartPosition) {

@@ -33,6 +33,9 @@ import 'package:simple_live_app/modules/live_room/room_stats_line.dart';
 import 'package:simple_live_app/modules/live_room/user_card/live_user_card.dart';
 import 'package:simple_live_app/modules/live_room/user_card/user_block_list.dart';
 import 'package:simple_live_app/services/chat_users/chat_users_service.dart';
+import 'package:simple_live_app/modules/replay/live_room_replay_tab.dart';
+import 'package:simple_live_app/modules/replay/replay_source.dart';
+import 'package:simple_live_app/modules/replay/replay_list.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/services/live_notify_service.dart';
 import 'package:simple_live_app/widgets/follow_actions_sheet.dart';
@@ -393,6 +396,27 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     "未开播".t,
                     style: const TextStyle(fontSize: 16, color: Colors.white),
                   ),
+                  if (controller.detail.value != null &&
+                      resolveReplaySource(controller.site, controller.roomId) !=
+                          null) ...[
+                    AppStyle.vGap12,
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white54),
+                      ),
+                      onPressed: () {
+                        controller.pauseForReplay();
+                        openReplayList(
+                          site: controller.site,
+                          roomId: controller.roomId,
+                          userName: controller.detail.value?.userName ?? "",
+                        );
+                      },
+                      icon: const Icon(Icons.history, size: 18),
+                      label: Text("看直播回放".t),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -574,6 +598,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             var tabs = liveRoomTabs(
               superChat: controller.supportsSuperChat,
               gifts: controller.supportsGifts,
+              replay: controller.supportsReplay,
             );
             return DefaultTabController(
               key: ValueKey("tabs_${controller.site.id}_${controller.roomId}"),
@@ -620,6 +645,13 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                             LiveRoomTab.superChat => buildSuperChats(),
                             LiveRoomTab.gifts =>
                               LiveGiftList(controller: controller),
+                            LiveRoomTab.replay => LiveRoomReplayTab(
+                                key: ValueKey(
+                                    "replay_${controller.site.id}_${controller.roomId}"),
+                                site: controller.site,
+                                roomId: controller.roomId,
+                                beforeOpen: controller.pauseForReplay,
+                              ),
                             LiveRoomTab.follow => buildFollowList(
                                 tabIndex: tabs.indexOf(LiveRoomTab.follow),
                               ),

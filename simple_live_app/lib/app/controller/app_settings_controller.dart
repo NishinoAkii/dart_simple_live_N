@@ -75,6 +75,8 @@ class AppSettingsController extends GetxController
         .getValue(LocalStorageService.kLiveRankTab, true);
     chatNewestAtBottom.value = LocalStorageService.instance
         .getValue(LocalStorageService.kChatNewestAtBottom, true);
+    replayInfoCollapsed.value = LocalStorageService.instance
+        .getValue(LocalStorageService.kReplayInfoCollapsed, false);
     chatNoticeCard.value = LocalStorageService.instance
         .getValue(LocalStorageService.kChatNoticeCard, true);
     chatNoticeFolded.value = LocalStorageService.instance
@@ -184,6 +186,8 @@ class AppSettingsController extends GetxController
         .getValue(LocalStorageService.kIosPipDanmakuLines, 3);
     iosPipFrameRate.value = LocalStorageService.instance
         .getValue(LocalStorageService.kIosPipFrameRate, 60);
+    replaySeekStep.value = LocalStorageService.instance
+        .getValue(LocalStorageService.kReplaySeekStep, 15);
     iosPipQuality.value = LocalStorageService.instance
         .getValue(LocalStorageService.kIosPipQuality, 540);
     iosPipEngine.value = LocalStorageService.instance
@@ -615,6 +619,14 @@ class AppSettingsController extends GetxController
     chatNewestAtBottom.value = e;
     LocalStorageService.instance
         .setValue(LocalStorageService.kChatNewestAtBottom, e);
+  }
+
+  /// 回放页“回放”标签顶上的视频信息折叠起来
+  var replayInfoCollapsed = false.obs;
+  void setReplayInfoCollapsed(bool e) {
+    replayInfoCollapsed.value = e;
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kReplayInfoCollapsed, e);
   }
 
   /// 聊天区顶上显示直播间公告卡片（标题、公告、时间）；只存本机
@@ -1186,6 +1198,15 @@ class AppSettingsController extends GetxController
     iosPipDanmakuLines.value = value;
     LocalStorageService.instance
         .setValue(LocalStorageService.kIosPipDanmakuLines, value);
+  }
+
+  /// 回放快进/快退步长（秒），方向键和手机双击两侧共用；Shift+方向键为 4 倍
+  var replaySeekStep = 15.obs;
+  void setReplaySeekStep(int e) {
+    var value = e.clamp(1, 600);
+    replaySeekStep.value = value;
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kReplaySeekStep, value);
   }
 
   /// iOS 画中画帧率：60 更流畅，30 更省电（被系统在后台结束时可改回 30）

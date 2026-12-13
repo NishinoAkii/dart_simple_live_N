@@ -91,6 +91,9 @@ class LocalStorageService extends GetxService {
   /// 聊天（弹幕）列表：最新的在下面，false 时在上面
   static const String kChatNewestAtBottom = "ChatNewestAtBottom";
 
+  /// 回放页“回放”标签顶上的视频信息折叠起来（给回放列表腾地方）
+  static const String kReplayInfoCollapsed = "ReplayInfoCollapsed";
+
   /// 聊天区顶上的直播间公告卡片：显示（默认开）、收起成小条。只存本机，不进备份
   static const String kChatNoticeCard = "ChatNoticeCard";
   static const String kChatNoticeFolded = "ChatNoticeFolded";
@@ -243,6 +246,9 @@ class LocalStorageService extends GetxService {
   /// iOS 画中画弹幕行数
   static const String kIosPipDanmakuLines = "IosPipDanmakuLines";
 
+  /// 回放快进/快退步长（秒）：方向键和手机双击两侧共用
+  static const String kReplaySeekStep = "ReplaySeekStep";
+
   /// iOS 画中画帧率（30 / 60）
   static const String kIosPipFrameRate = "IosPipFrameRate";
 
@@ -275,6 +281,9 @@ class LocalStorageService extends GetxService {
 
   /// 平台发的 LIVE_BUVID，有它时不用上面生成的
   static const String kBiliLiveBuvidCookie = "BiliLiveBuvidCookie";
+
+  /// 直播回放的视频线路（CDN 主机，空为平台分配）
+  static const String kReplayLine = "ReplayLine";
 
   /// 抖音cookie
   static const String kDouyinCookie = "DouyinCookie";

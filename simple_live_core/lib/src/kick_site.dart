@@ -16,6 +16,7 @@ import 'package:simple_live_core/src/interface/live_rank_site.dart';
 import 'package:simple_live_core/src/interface/live_site.dart';
 import 'package:simple_live_core/src/model/live_rank.dart';
 import 'package:simple_live_core/src/rank_parsers.dart';
+import 'package:simple_live_core/src/kick_replay.dart';
 import 'package:simple_live_core/src/model/live_anchor_item.dart';
 import 'package:simple_live_core/src/model/live_category.dart';
 import 'package:simple_live_core/src/model/live_category_result.dart';
@@ -43,8 +44,10 @@ int kickChannelUserId(dynamic channel) {
 /// Kick
 ///
 /// 网页接口经由 [KickHttp] 请求（见其说明）；播放走 Amazon IVS 的 HLS。
+/// 直播回放、剪辑和聊天回放见 [KickReplay]。
 class KickSite
     with
+        KickReplay,
         KickAccountFollows
     implements LiveSite, LiveRankSite {
   @override

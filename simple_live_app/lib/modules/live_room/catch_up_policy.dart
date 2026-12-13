@@ -22,6 +22,26 @@ class CatchUpPolicy {
   static double targetFor(double target, {required bool hls}) =>
       hls && target < hlsMinTarget ? hlsMinTarget : target;
 
+  /// 走本机中转（Kick）时至少保留这么多段的缓冲：有一段下得慢时还接得上
+  static const double relaySegments = 1.5;
+
+  /// 走本机中转时，最近几段的下载速度不到播放速度的这个倍数就先不追：
+  /// 网络只是勉强跟得上，加速播放会把缓冲耗光
+  static const double relayMinSupply = 1.3;
+
+  /// 下载跟不上以后暂停追帧的时间
+  static const Duration relayHold = Duration(seconds: 30);
+
+  /// 走本机中转时的目标缓冲，[segmentSeconds] 是一段的时长
+  static double relayTarget(double target, {required double segmentSeconds}) {
+    var least = segmentSeconds * relaySegments;
+    return target < least ? least : target;
+  }
+
+  /// 下载只是勉强跟得上播放。[ratio] 是下载速度相对播放速度的倍数，不知道时为 null
+  static bool supplyTight(double? ratio) =>
+      ratio != null && ratio < relayMinSupply;
+
   static ({double rate, bool catchingUp}) decide({
     required double ahead,
     required double target,

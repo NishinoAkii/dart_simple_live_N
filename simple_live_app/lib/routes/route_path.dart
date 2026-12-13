@@ -12,6 +12,12 @@ class RoutePath {
   /// 直播间
   static const kLiveRoomDetail = "/room/detail";
 
+  /// 直播回放播放
+  static const kReplay = "/replay";
+
+  /// 直播回放列表
+  static const kReplayList = "/replay/list";
+
   /// 弹幕设置
   static const kSettingsDanmu = "/settings/danmu";
 

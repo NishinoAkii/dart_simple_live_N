@@ -44,6 +44,17 @@ class ChatUser {
   factory ChatUser.ofGift(String siteId, LiveGiftMessage gift) =>
       ChatUser(siteId, userId: gift.userId, name: gift.userName);
 
+  /// 回放弹幕的发送者。[siteId] 是回放来源的平台（可能和直播间不同）
+  factory ChatUser.ofReplay(String siteId, LiveReplayDanmaku item) {
+    var sender = item.sender.trim();
+    var id = liveUserId(sender);
+    return ChatUser(
+      siteId,
+      userId: id,
+      name: item.senderName.isNotEmpty ? item.senderName : sender,
+    );
+  }
+
   /// 有能认人的信息（名字、ID 或 crc32）
   bool get isKnown =>
       name.isNotEmpty || userId != null || (midHash?.isNotEmpty ?? false);

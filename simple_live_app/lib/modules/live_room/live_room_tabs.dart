@@ -4,17 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
 
 /// 直播间侧栏（手机上是播放器下面）的标签页。榜单在“礼物”页里（礼物 | 榜单）
-enum LiveRoomTab { chat, superChat, gifts, follow, settings }
+enum LiveRoomTab { chat, superChat, gifts, replay, follow, settings }
 
 /// 这个直播间有哪些标签页，按显示的顺序
 List<LiveRoomTab> liveRoomTabs({
   required bool superChat,
   required bool gifts,
+  required bool replay,
 }) =>
     [
       LiveRoomTab.chat,
       if (superChat) LiveRoomTab.superChat,
       if (gifts) LiveRoomTab.gifts,
+      if (replay) LiveRoomTab.replay,
       LiveRoomTab.follow,
       LiveRoomTab.settings,
     ];
@@ -24,6 +26,7 @@ Widget liveRoomTabLabel(LiveRoomTab tab, {Widget? superChat}) => switch (tab) {
       LiveRoomTab.chat => Tab(text: "聊天".t),
       LiveRoomTab.superChat => Tab(child: superChat ?? const Text("SC")),
       LiveRoomTab.gifts => Tab(text: "礼物".t),
+      LiveRoomTab.replay => Tab(text: "回放".t),
       LiveRoomTab.follow => Tab(text: "关注##tab".t),
       LiveRoomTab.settings => Tab(text: "设置".t),
     };

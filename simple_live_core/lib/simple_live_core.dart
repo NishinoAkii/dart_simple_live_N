@@ -2,6 +2,8 @@ library simple_live_core;
 
 export 'src/interface/live_site.dart';
 export 'src/interface/live_danmaku.dart';
+export 'src/interface/live_replay_site.dart';
+export 'src/interface/live_replay_avplayer_site.dart';
 export 'src/interface/live_search_all_site.dart';
 export 'src/interface/live_account_follow_site.dart';
 export 'src/common/account_follow_http.dart';
@@ -36,6 +38,20 @@ export 'src/script/overridable_live_site.dart';
 export 'src/script/script_live_site.dart';
 export 'src/script/script_live_danmaku.dart';
 export 'src/script/script_convert.dart' show ScriptDanmakuArgs;
+export 'src/model/live_replay.dart';
+export 'src/kick_replay.dart'
+    show
+        parseKickVideos,
+        parseKickVideoDetail,
+        parseKickClips,
+        parseKickClipDetail,
+        parseKickChatMessages,
+        kickChatToDanmaku,
+        parseKickSlug,
+        parseKickTime,
+        kKickChatWindowSeconds,
+        KickChatMessage,
+        KickReplayData;
 export 'src/common/core_error.dart';
 export 'src/common/core_text.dart';
 export 'src/common/third_party_emotes.dart'
@@ -62,7 +78,11 @@ export 'src/common/huya_cookie.dart';
 export 'src/common/hls_fix_relay.dart' show HlsFixRelay, rewriteHlsPlaylist;
 export 'src/common/hls_segment_relay.dart' show HlsSegmentRelay;
 export 'src/common/hls_live_relay.dart'
-    show HlsLiveRelay, HlsLiveRelayStats, HlsLiveRelayTimings;
+    show
+        HlsLiveRelay,
+        HlsLiveRelayStats,
+        HlsLiveRelaySupply,
+        HlsLiveRelayTimings;
 export 'src/model/live_message.dart';
 export 'src/danmaku/bilibili_danmaku.dart';
 export 'src/danmaku/bilibili_history.dart';

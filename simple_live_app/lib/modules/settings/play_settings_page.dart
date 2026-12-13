@@ -178,6 +178,23 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     onChanged: KickRelaySetting.instance.set,
                   ),
                 ),
+                // 只在走中转时有用：直播加速关着就不显示
+                Obx(
+                  () => KickRelaySetting.instance.enabled.value
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppStyle.divider,
+                            SettingsSwitch(
+                              title: "Kick 节点优选".t,
+                              subtitle: "比较多家 DNS 返回的节点，选用连接最快的下载视频。仅直连时生效".t,
+                              value: KickRelaySetting.instance.smartDns.value,
+                              onChanged: KickRelaySetting.instance.setSmartDns,
+                            ),
+                          ],
+                        )
+                      : const SizedBox.shrink(),
+                ),
                 AppStyle.divider,
                 Obx(
                   () => SettingsSwitch(

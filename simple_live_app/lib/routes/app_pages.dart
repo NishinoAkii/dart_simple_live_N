@@ -6,6 +6,9 @@ import 'package:simple_live_app/modules/category/detail/category_detail_page.dar
 import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/live_room_page.dart';
+import 'package:simple_live_app/modules/replay/replay_controller.dart';
+import 'package:simple_live_app/modules/replay/replay_list.dart';
+import 'package:simple_live_app/modules/replay/replay_page.dart';
 import 'package:simple_live_app/modules/settings/desktop_settings_page.dart';
 import 'package:simple_live_app/modules/settings/follow_settings_page.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/webdav/remote_sync_webdav_config_page.dart';
@@ -130,6 +133,17 @@ class AppPages {
           pRoomId: Get.parameters["roomId"] ?? "",
         ),
       ),
+    ),
+    //直播回放
+    GetPage(
+      name: RoutePath.kReplay,
+      page: () => const ReplayPage(),
+      binding: BindingsBuilder.put(() => ReplayController()),
+    ),
+    //直播回放列表
+    GetPage(
+      name: RoutePath.kReplayList,
+      page: () => const ReplayListPage(),
     ),
     //弹幕设置
     GetPage(

@@ -87,4 +87,30 @@ void main() {
     expect(CatchUpPolicy.targetFor(6.0, hls: true), 6.0);
     expect(CatchUpPolicy.targetFor(2.0, hls: false), 2.0);
   });
+
+  test('走本机中转：至少留一段半的缓冲，设置得更多时照设置的', () {
+    double target(double set, double segment) =>
+        CatchUpPolicy.relayTarget(set, segmentSeconds: segment);
+    // Kick 一段 4.17 秒
+    expect(target(4.0, 4.17), closeTo(6.255, 1e-9));
+    expect(target(8.0, 4.17), 8.0);
+    expect(target(4.0, 2.0), 4.0);
+    // 留一段半：缓冲的谷底在 6.2 秒以内不加速（只留 4 秒时 5 秒多就开始追）
+    var d = CatchUpPolicy.decide(
+      ahead: 6.2,
+      target: target(4.0, 4.17),
+      maxRate: 1.5,
+      catchingUp: false,
+    );
+    expect(d.rate, 1.0);
+  });
+
+  test('走本机中转：下载只是勉强跟得上播放时先不追', () {
+    expect(CatchUpPolicy.supplyTight(0.8), isTrue);
+    expect(CatchUpPolicy.supplyTight(1.29), isTrue);
+    expect(CatchUpPolicy.supplyTight(1.3), isFalse);
+    expect(CatchUpPolicy.supplyTight(4), isFalse);
+    // 还不知道下得多快（没走中转、刚打开）：不拦
+    expect(CatchUpPolicy.supplyTight(null), isFalse);
+  });
 }

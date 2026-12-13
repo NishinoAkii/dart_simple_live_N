@@ -67,6 +67,14 @@ class RoomUserBlocks {
       !(service?.hidePaid.value ?? true) ||
       !blocks(ChatUser.ofSuperChat(siteId, sc));
 
+  /// 回放弹幕的发送者被屏蔽了
+  bool dropsReplay(LiveReplayDanmaku item) {
+    if (item.sender.isEmpty && item.senderName.isEmpty) {
+      return false;
+    }
+    return blocks(ChatUser.ofReplay(siteId, item));
+  }
+
   bool blocks(ChatUser user) {
     if (!visit.isEmpty && visit.matches(user, roomId: roomId).isNotEmpty) {
       return true;

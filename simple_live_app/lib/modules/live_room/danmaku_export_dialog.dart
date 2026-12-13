@@ -8,6 +8,8 @@ import 'package:simple_live_app/app/app_share.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/replay/replay_controller.dart';
+import 'package:simple_live_app/modules/replay/replay_format.dart';
 import 'package:simple_live_app/services/obs_bridge/danmaku_recorder.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
 
@@ -37,6 +39,88 @@ Future<void> showExportedFile(
   } catch (e) {
     Log.logPrint(e);
     SmartDialog.showToast("分享失败：{e}".tf({"e": e}));
+  }
+}
+
+/// 回放的“导出弹幕（ASS）”：和直播间的导出窗口一个样子，只有弹幕
+/// （回放没有 SC、礼物），选全部或从开头到当前播放位置
+Future<void> showReplayExportDialog(ReplayController controller) async {
+  var pos = controller.danmakuPositionMs;
+  var multi = (controller.detail.value?.parts.length ?? 0) > 1;
+  var untilNow = false;
+  var choice = await Get.dialog<bool>(
+    StatefulBuilder(
+      builder: (context, setState) {
+        Widget option(bool value, String title, String subtitle) => ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                untilNow == value
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                color: untilNow == value
+                    ? Theme.of(context).colorScheme.primary
+                    : null,
+              ),
+              title: Text(title),
+              subtitle: Text(subtitle),
+              onTap: () => setState(() => untilNow = value),
+            );
+        return AlertDialog(
+          title: Text("导出弹幕（ASS）".t),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "将{p}的弹幕保存为 ASS 弹幕文件，时间与回放进度一致，可在播放器中与视频一同加载。".tf({"p": multi ? "本 P".t : "本场回放".t}),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                option(
+                  false,
+                  "全部弹幕".t,
+                  "未加载的部分会先加载，进度显示在弹幕页顶部".t,
+                ),
+                option(
+                  true,
+                  "到当前位置（{duration}）".tf({"duration": ReplayFormat.duration(pos ~/ 1000)}),
+                  "从开头到当前播放位置".t,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(),
+              child: Text("取消".t),
+            ),
+            TextButton(
+              onPressed: () => Get.back(result: untilNow),
+              child: Text("导出".t),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (choice == null) {
+    return;
+  }
+  try {
+    var result = await controller.exportDanmakuAss(untilNow: choice);
+    if (result == null) {
+      return;
+    }
+    await showExportedFile(
+      result.$1,
+      title: "导出弹幕（ASS）".t,
+      summary: result.$2,
+    );
+  } catch (e) {
+    Log.logPrint(e);
+    SmartDialog.showToast("导出失败：{e}".tf({"e": e}));
   }
 }
 

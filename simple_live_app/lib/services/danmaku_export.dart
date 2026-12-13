@@ -137,6 +137,31 @@ DateTime? earliestExportTime({
   return first;
 }
 
+/// 回放弹幕换算成 ASS（时间就是回放的进度）。[untilMs] 不为空时只要这之前的
+List<AssComment> replayExportComments(
+  Iterable<LiveReplayDanmaku> danmaku, {
+  int? untilMs,
+}) {
+  var list = <AssComment>[];
+  for (var item in danmaku) {
+    if (untilMs != null && item.progress > untilMs) {
+      continue;
+    }
+    list.add(AssComment(
+      time: Duration(milliseconds: item.progress < 0 ? 0 : item.progress),
+      text: item.content,
+      color: item.color & 0xffffff,
+      type: item.mode == 4
+          ? AssCommentType.bottom
+          : item.mode == 5
+              ? AssCommentType.top
+              : AssCommentType.scroll,
+      userName: item.senderName.isNotEmpty ? item.senderName : item.sender,
+    ));
+  }
+  return list;
+}
+
 /// 导出用的样式：按应用的弹幕设置，全部保留（弹幕多时叠在一起，也不丢）
 AssOptions exportAssOptions(Map<String, dynamic> config) =>
     AssOptions.fromConfig(config, keepAll: true);

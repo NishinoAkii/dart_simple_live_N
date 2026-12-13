@@ -1,10 +1,14 @@
 import 'dart:io';
+import 'dart:ui' show Offset, Size;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:simple_live_app/app/custom_throttle.dart';
 import 'package:simple_live_app/app/log.dart';
+
+/// 竖向滑动调的是什么
+enum PlayerDragTarget { brightness, volume }
 
 /// 播放画面上竖向滑动调亮度和音量的公共部分
 class PlayerDragAdjust {
@@ -24,6 +28,20 @@ class PlayerDragAdjust {
   /// 手机调系统音量；电脑调播放器音量，和滚轮、音量条一致
   static bool get usesSystemVolume => _mobile;
 
+  /// 从 [position] 开始的竖向滑动调什么；[position]、[size] 都按播放画面算（竖屏时画面只占
+  /// 屏幕上面一块）。只认中间一半的高度，避开系统从屏幕边缘滑出的手势；左半边调亮度，
+  /// 右半边调音量。不算数时返回 null
+  static PlayerDragTarget? targetAt(Offset position, Size size) {
+    if (size.isEmpty ||
+        position.dy < size.height * 0.25 ||
+        position.dy > size.height * 0.75) {
+      return null;
+    }
+    return position.dx < size.width / 2
+        ? PlayerDragTarget.brightness
+        : PlayerDragTarget.volume;
+  }
+
   /// 往上滑变大，滑过 [range] 变化 1（0-1，音量增强时到 [max]）
   static double dragValue({
     required double start,
@@ -40,10 +58,32 @@ class PlayerDragAdjust {
   static bool _changed = false;
   static bool _useWmi = false;
   static double? _wmiOriginal;
+  static bool _animationOff = false;
 
-  /// 现在的亮度（0-1），这台设备调不了时返回 null。
+  /// 测试用：当成还没关过渐变
+  @visibleForTesting
+  static void debugReset() {
+    _animationOff = false;
+  }
+
+  /// 手机上关掉插件的亮度渐变（只关一次）。iOS 上插件默认把每次调亮度做成约 1 秒的渐变，
+  /// 滑动时每动一下都重新开始，亮度跟不上手指，慢慢滑时几乎不动
+  static Future<void> _turnOffAnimation() async {
+    if (_animationOff || !_mobile) {
+      return;
+    }
+    _animationOff = true;
+    try {
+      await ScreenBrightness.instance.setAnimate(false);
+    } catch (e) {
+      Log.logPrint(e);
+    }
+  }
+
+  /// 当前亮度（0-1），这台设备调不了时返回 null。滑动开始时先调用它，再调亮度。
   /// Windows 上的插件只能调外接显示器，笔记本内屏要走 WMI
   static Future<double?> readBrightness() async {
+    await _turnOffAnimation();
     try {
       var value = await ScreenBrightness.instance.application;
       _useWmi = false;

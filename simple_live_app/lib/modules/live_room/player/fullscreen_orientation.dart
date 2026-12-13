@@ -6,6 +6,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/play_prefs.dart';
 
@@ -216,3 +217,72 @@ class FullscreenOrienter {
 
   void dispose() => reset();
 }
+
+/// 回放页全屏（media_kit 的全屏页面）用：原来不管视频横竖都转横屏，
+/// 现在和直播间一样按视频的横竖和“全屏方向”来
+class ReplayFullscreen {
+  final Player player;
+  ReplayFullscreen(this.player);
+
+  bool _fullscreen = false;
+  final List<StreamSubscription> _subscriptions = [];
+  late final orienter = FullscreenOrienter(
+    vertical: () => FullscreenOrientation.verticalOf(player),
+    active: () => _fullscreen,
+  );
+
+  bool get _mobile => Platform.isAndroid || Platform.isIOS;
+
+  Future<void> enter() async {
+    if (!_mobile) {
+      return defaultEnterNativeFullscreen();
+    }
+    _fullscreen = true;
+    _listen();
+    await Future.wait([
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.immersiveSticky,
+        overlays: [],
+      ),
+      orienter.apply(),
+    ]);
+  }
+
+  Future<void> exit() async {
+    if (!_mobile) {
+      return defaultExitNativeFullscreen();
+    }
+    _fullscreen = false;
+    orienter.reset();
+    _cancel();
+    await SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.manual,
+      overlays: SystemUiOverlay.values,
+    );
+    if (await FullscreenOrientation.beforeIOS16()) {
+      AutoOrientation.portraitAutoMode();
+    } else {
+      await SystemChrome.setPreferredOrientations([]);
+    }
+  }
+
+  void _listen() {
+    _cancel();
+    _subscriptions
+      ..add(player.stream.width.listen((_) => orienter.videoChanged()))
+      ..add(player.stream.height.listen((_) => orienter.videoChanged()));
+  }
+
+  void _cancel() {
+    for (var s in _subscriptions) {
+      s.cancel();
+    }
+    _subscriptions.clear();
+  }
+
+  void dispose() {
+    _cancel();
+    orienter.dispose();
+  }
+}
+

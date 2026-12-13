@@ -4,6 +4,7 @@ import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/kick_relay.dart';
 import 'package:simple_live_app/modules/live_room/player/stream_tuning.dart';
 import 'package:simple_live_app/services/sync_compat.dart';
+import 'package:simple_live_core/simple_live_core.dart';
 
 /// Kick 直播加速：哪些线路走本机中转、播不稳时改用原地址、开关
 void main() {
@@ -120,6 +121,20 @@ void main() {
       SyncCompat.mergeRestoredSettings({key: false}, {key: true}, {key: true}),
       {key: false},
     );
+  });
+
+  test('节点优选默认开，改了马上告诉中转，只存本机', () {
+    var setting = KickRelaySetting.instance;
+    expect(setting.smartDns.value, isTrue);
+    expect(HlsLiveRelay.smartDns, isTrue);
+    setting.setSmartDns(false);
+    expect(HlsLiveRelay.smartDns, isFalse);
+    setting.setSmartDns(true);
+    expect(HlsLiveRelay.smartDns, isTrue);
+    const key = KickRelaySetting.kKickSmartDns;
+    expect(SyncCompat.isLocalOnlySetting(key), isTrue);
+    expect(SyncCompat.upstreamSettings({key: false}), isEmpty);
+    expect(SyncCompat.extSettings({key: false}), isEmpty);
   });
 
   test('卡住时看下载速度：中转还在从上游下载也算数据在进来', () {

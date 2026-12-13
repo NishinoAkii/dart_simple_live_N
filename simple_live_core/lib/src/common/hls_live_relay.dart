@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:simple_live_core/src/common/core_log.dart';
+import 'package:simple_live_core/src/common/smart_dns.dart';
 
 /// HLS 直播的本机中转（Kick 用）：边下边给、卡住时续传
 ///
@@ -19,6 +20,10 @@ import 'package:simple_live_core/src/common/core_log.dart';
 /// - 下到多少给播放器多少，不等整段下完；同一段只下载一次；
 /// - 连接不动了（[HlsLiveRelayTimings.stall]）就换一个连接从断的位置接着下（Range），
 ///   播放器那边只是慢一下，分段是完整的；迟迟没有响应时再发一个请求，用先回来的；
+/// - 连接没断但一直很慢（跟不上播放）时再开一个连接一起下，哪边先给出后面的字节就接哪边的，
+///   慢的那个连接随后关掉。长连接会一直复用，慢的那一个不关掉的话，之后每隔一段都慢；
+/// - 播放器落后到上游列表以外时，它接下来要读的分段照样列着，不让它整段整段地跳过去
+///   （落后超过 [maxLag] 时除外）；
 /// - 403、404 的分段不重试；列表里同一段换了地址时用新的；
 /// - 给播放器的列表用自己的连续序号，上游的序号跳了就标上 `EXT-X-DISCONTINUITY`。
 ///
@@ -52,6 +57,13 @@ class HlsLiveRelay {
 
   /// 一路在内存里最多留这么多字节，多了先丢最早的
   static const int maxBytes = 48 * 1024 * 1024;
+
+  /// 播放器落后最新的分段这么久以内，它要读的分段滑出上游列表后照样列着；再久就让它跳到
+  /// 上游列表的开头
+  static Duration maxLag = const Duration(seconds: 45);
+
+  /// 分段主机的地址用 [SmartDns] 挑（几家解析的结果里连得最快的）。关着时照系统解析
+  static bool smartDns = false;
 
   /// 登记最多留几路
   static const int maxStreams = 6;
@@ -103,7 +115,6 @@ class HlsLiveRelay {
       url: url,
       upstream: uri,
       headers: cleaned,
-      client: _client ??= _newClient(),
     );
     if (!await stream.start()) {
       stream.dispose();
@@ -131,6 +142,9 @@ class HlsLiveRelay {
   HlsLiveRelayStats? statsOf(String localUrl) =>
       _find(localUrl)?.stats.snapshot();
 
+  /// 这一路最近几段下载得有多快（相对播放速度）；还没下完过分段、不是这里的地址时为 null
+  HlsLiveRelaySupply? supplyOf(String localUrl) => _find(localUrl)?.supply();
+
   /// 测试用：丢掉全部登记，关掉连接
   Future<void> debugReset() async {
     for (var stream in _byId.values.toList()) {
@@ -150,10 +164,31 @@ class HlsLiveRelay {
     return parts.length >= 2 ? _byId[parts[1]] : null;
   }
 
+  /// 分段所在的主机（[smartDns] 只管这些；列表的主机照系统解析）
+  final Set<String> _segmentHosts = {};
+
+  /// 各路共用的 HttpClient（连接留着接着用）
+  io.HttpClient get _shared => _client ??= _newClient();
+
+  /// 另开的连接明显更快：以后都用它那个 HttpClient。原来那个留着的长连接里有慢的，
+  /// 空着的马上关掉，正在下的照常下完
+  void _adopt(io.HttpClient client) {
+    var old = _client;
+    if (identical(old, client)) return;
+    _client = client;
+    old?.close();
+  }
+
   io.HttpClient _newClient() => io.HttpClient()
     ..connectionTimeout = const Duration(seconds: 5)
     ..idleTimeout = const Duration(seconds: 20)
-    ..maxConnectionsPerHost = 8;
+    ..maxConnectionsPerHost = 8
+    ..connectionFactory = (uri, proxyHost, proxyPort) => SmartDns.connect(
+      uri,
+      proxyHost: proxyHost,
+      proxyPort: proxyPort,
+      smart: smartDns && _segmentHosts.contains(uri.host),
+    );
 
   String _newId() {
     var bytes = List<int>.generate(8, (_) => _random.nextInt(256));
@@ -274,6 +309,9 @@ class HlsLiveRelayTimings {
     this.hedge = const Duration(milliseconds: 1500),
     this.headerTimeout = const Duration(seconds: 4),
     this.stall = const Duration(milliseconds: 2500),
+    this.raceAfter = const Duration(milliseconds: 1500),
+    this.raceCheck = const Duration(milliseconds: 400),
+    this.raceHold = const Duration(seconds: 30),
     this.retryGap = const Duration(milliseconds: 200),
     this.segmentBudget = const Duration(seconds: 10),
     this.responseDeadline = const Duration(seconds: 11),
@@ -313,6 +351,16 @@ class HlsLiveRelayTimings {
   /// 分段下载中这么久没有数据就换连接接着下
   final Duration stall;
 
+  /// 分段开始收到数据这么久以后还是跟不上播放，就再开一个连接一起下
+  final Duration raceAfter;
+
+  /// 隔多久看一次各段下载得快不快（连着两次都慢，再开连接）
+  final Duration raceCheck;
+
+  /// 再开的连接没有更快时，这么久之内不再开（连着没用时加倍，最多 4 倍）：
+  /// 各个连接都慢说明是整条线路慢，多开只会更挤
+  final Duration raceHold;
+
   /// 分段重试前等多久（连着失败时加倍，最多 2 秒）
   final Duration retryGap;
 
@@ -349,11 +397,21 @@ class HlsLiveRelayStats {
     required this.playlistFails,
     required this.served,
     required this.cut,
+    this.races = 0,
+    this.raceWins = 0,
+    this.late = 0,
   });
 
   /// 下载完的分段数、字节数
   final int segments;
   final int bytes;
+
+  /// 下得太慢而再开一个连接的次数，其中新连接接上了（比原来的快）的次数
+  final int races;
+  final int raceWins;
+
+  /// 下载用的时间比分段本身的时长还长的分段数
+  final int late;
 
   /// 分段重试的次数，其中下载中途不动而换连接的次数
   final int retries;
@@ -380,8 +438,20 @@ class HlsLiveRelayStats {
   String toString() =>
       "$segments 段 ${(bytes / 1024 / 1024).toStringAsFixed(1)} MB，"
       "重试 $retries 次（其中连接停住 $stalls 次），多发请求 $hedges 次，"
+      "太慢另开连接 $races 次（接上 $raceWins 次），下得比播放慢 $late 段，"
       "放弃 $failed 段，给播放器 $served 段（中断 $cut 段），"
       "列表 $playlistFetches 次（失败 $playlistFails 次），序号跳变 $gaps 次";
+}
+
+/// 一路最近的下载情况（App 按它决定要不要追帧）
+class HlsLiveRelaySupply {
+  const HlsLiveRelaySupply({required this.ratio, required this.segmentSeconds});
+
+  /// 最近几段的下载速度是播放速度的几倍：1 表示刚好跟得上，2 表示一段 4 秒的分段 2 秒下完
+  final double ratio;
+
+  /// 一段的时长（秒）
+  final double segmentSeconds;
 }
 
 /// 上游媒体列表里的一段
@@ -592,6 +662,21 @@ class _Seg {
   /// 停掉正在进行的那次请求
   void Function()? cancel;
 
+  /// 这一次下载开始的时间
+  DateTime? startedAt;
+
+  /// 正在下这一段的请求：平时一个，太慢时再加一个
+  final List<_Feed> feeds = [];
+
+  /// 再开一个连接一起下，开了返回 true；不在下载时为 null
+  bool Function()? race;
+
+  /// 这一轮下载已经再开过连接
+  bool racing = false;
+
+  /// 连着几次看到它下得慢
+  int slowChecks = 0;
+
   Completer<void>? _changed;
 
   /// 有新数据、下载完、失败、清掉时完成
@@ -616,10 +701,14 @@ class _Seg {
     gen++;
     var c = cancel;
     cancel = null;
+    race = null;
     c?.call();
     chunks.clear();
     length = 0;
     total = null;
+    startedAt = null;
+    racing = false;
+    slowChecks = 0;
     if (state != _SegState.failed) state = _SegState.idle;
     notify();
   }
@@ -651,6 +740,9 @@ class _Stats {
   int playlistFails = 0;
   int served = 0;
   int cut = 0;
+  int races = 0;
+  int raceWins = 0;
+  int late = 0;
 
   HlsLiveRelayStats snapshot() => HlsLiveRelayStats(
     segments: segments,
@@ -664,7 +756,71 @@ class _Stats {
     playlistFails: playlistFails,
     served: served,
     cut: cut,
+    races: races,
+    raceWins: raceWins,
+    late: late,
   );
+}
+
+/// 分段的一个请求。同一段可以有两个请求一起下：各自记着自己下到了哪个位置，
+/// 收到的字节里分段还没有的部分接到分段后面，已经有的丢掉
+class _Feed {
+  _Feed({required this.racer, required this.pos});
+
+  /// 太慢时另开的那一个
+  final bool racer;
+
+  /// 这个响应的下一个字节在分段里的位置
+  int pos;
+
+  /// 响应说的整段字节数，没说时为 null
+  int? total;
+
+  /// 接到分段上的字节数
+  int added = 0;
+
+  DateTime? firstByteAt;
+  StreamSubscription<List<int>>? sub;
+  Timer? stall;
+  bool closed = false;
+
+  /// 响应头里的 CDN 节点标识、连的地址
+  String edge = "";
+  io.InternetAddress? remote;
+
+  /// 最近收到的字节（时间、字节数），算速度用
+  final Queue<(int, int)> _recent = Queue();
+  static const int _window = 1000;
+
+  void note(int bytes, int now) {
+    if (_recent.isNotEmpty && now - _recent.last.$1 < 100) {
+      var last = _recent.removeLast();
+      _recent.addLast((last.$1, last.$2 + bytes));
+    } else {
+      _recent.addLast((now, bytes));
+    }
+    while (_recent.isNotEmpty && now - _recent.first.$1 > _window) {
+      _recent.removeFirst();
+    }
+  }
+
+  /// 最近一秒的速度（字节/秒）。开始收数据还不到一秒时按实际收了多久算，最短按 0.3 秒
+  double rate(int now) {
+    var sum = 0;
+    for (var sample in _recent) {
+      if (now - sample.$1 <= _window) sum += sample.$2;
+    }
+    var first = firstByteAt?.millisecondsSinceEpoch;
+    var span = first == null ? _window : (now - first).clamp(300, _window);
+    return sum * 1000 / span;
+  }
+
+  void close() {
+    if (closed) return;
+    closed = true;
+    stall?.cancel();
+    unawaited(sub?.cancel());
+  }
 }
 
 /// 最近 [window] 的下载速度
@@ -721,14 +877,15 @@ class _LiveStream {
     required this.url,
     required this.upstream,
     required this.headers,
-    required this.client,
   });
 
   final String id;
   final String url;
   final Uri upstream;
   Map<String, String> headers;
-  final io.HttpClient client;
+
+  /// 每次用的时候取：另开的连接更快以后会换一个（[HlsLiveRelay._adopt]）
+  io.HttpClient get client => HlsLiveRelay.instance._shared;
   final _Stats stats = _Stats();
   final _SpeedMeter speed = _SpeedMeter();
 
@@ -778,6 +935,34 @@ class _LiveStream {
   int _reportedSegments = 0;
   int _reportedBytes = 0;
 
+  /// 一秒的内容有多少字节（从下完的分段估）：下载比它慢就是跟不上播放。还没下完过时为 null
+  double? _need;
+
+  /// 最近下完的几段：分段的时长、下载用的时间（秒）
+  final Queue<(double, double)> _took = Queue();
+
+  /// 最近下完的一段的速度（字节/秒）、下完的时间
+  double? _lastRate;
+  DateTime? _lastRateAt;
+
+  /// 再开的连接没有更快：到这个时间之前不再开
+  DateTime? _raceHoldUntil;
+  int _raceMisses = 0;
+  Timer? _watchTimer;
+
+  // 以下只写日志用
+  final Stopwatch _age = Stopwatch()..start();
+  double _playlistSeconds = 0;
+  final List<double> _firstTook = [];
+  double? _playerCameAt;
+  double? _firstServedAt;
+  bool _openingReported = false;
+  double _winSlowest = 0;
+  double _winTook = 0;
+  int _winCount = 0;
+  String _edge = "";
+  String _remote = "";
+
   bool get usable => !_disposed && _dead == null && !_ended;
 
   String localUrl(int port) => "http://127.0.0.1:$port/hlsl/$id/index.m3u8";
@@ -799,6 +984,7 @@ class _LiveStream {
         await _fetchPlaylist(_t.firstFetch),
         upstream,
       );
+      _playlistSeconds = _age.elapsedMilliseconds / 1000;
       var reason =
           list.unsupported ??
           (list.ended ? "不是直播列表" : (list.entries.isEmpty ? "列表里没有分段" : null));
@@ -842,6 +1028,9 @@ class _LiveStream {
     _disposed = true;
     _pollTimer?.cancel();
     _reportTimer?.cancel();
+    _watchTimer?.cancel();
+    _watchTimer = null;
+    _reportOpening();
     if (stats.segments > 0) {
       CoreLog.i("HLS 直播中转：结束，共 ${stats.snapshot()}");
     }
@@ -859,11 +1048,73 @@ class _LiveStream {
     var bytes = stats.bytes - _reportedBytes;
     _reportedSegments = stats.segments;
     _reportedBytes = stats.bytes;
+    _reportOpening();
     if (segments == 0) return;
+    var pace = _winCount == 0
+        ? ""
+        : "，每段下载平均 ${(_winTook / _winCount).toStringAsFixed(1)} 秒、"
+              "最慢 ${_winSlowest.toStringAsFixed(1)} 秒"
+              "（一段时长 ${_segmentSeconds.toStringAsFixed(1)} 秒）";
+    _winSlowest = 0;
+    _winTook = 0;
+    _winCount = 0;
+    var behind = _playerSeq < 0 ? 0 : _nextSeq - 1 - _playerSeq;
     CoreLog.i(
       "HLS 直播中转：这一段时间 $segments 段 "
-      "${(bytes / 1024 / 1024).toStringAsFixed(1)} MB；累计 ${stats.snapshot()}",
+      "${(bytes / 1024 / 1024).toStringAsFixed(1)} MB$pace"
+      "${behind > 1 ? "，播放器落后 $behind 段" : ""}"
+      "${_edge.isEmpty ? "" : "，节点 $_edge"}"
+      "${_remote.isEmpty ? "" : "（$_remote）"}"
+      "；累计 ${stats.snapshot()}",
     );
+  }
+
+  /// 刚打开那一会儿的情况，写一次
+  void _reportOpening() {
+    if (_openingReported || _firstTook.isEmpty) return;
+    _openingReported = true;
+    var came = _playerCameAt;
+    var served = _firstServedAt;
+    var player = came == null
+        ? "播放器还没来读"
+        : "播放器第 ${came.toStringAsFixed(1)} 秒来读"
+              "${served == null ? "" : "、第 ${served.toStringAsFixed(1)} 秒读完第一段"}";
+    CoreLog.i(
+      "HLS 直播中转：开头，取列表 ${_playlistSeconds.toStringAsFixed(1)} 秒；"
+      "前 ${_firstTook.length} 段下载各用 "
+      "${_firstTook.map((e) => e.toStringAsFixed(1)).join("、")} 秒"
+      "（一段时长 ${_segmentSeconds.toStringAsFixed(1)} 秒）；$player"
+      "${_edge.isEmpty ? "" : "；节点 $_edge"}",
+    );
+  }
+
+  /// 一段的时长（秒），取最新的一段
+  double get _segmentSeconds => _segs.isEmpty ? 0 : _segs.values.last.seconds;
+
+  /// 最近几段下载得有多快。正在下的分段已经比它的时长还久时也算进去，不等它下完
+  HlsLiveRelaySupply? supply() {
+    var seconds = 0.0;
+    var spent = 0.0;
+    for (var item in _took) {
+      seconds += item.$1;
+      spent += item.$2;
+    }
+    var ratio = spent > 0 ? seconds / spent : null;
+    var now = DateTime.now();
+    for (var seg in _segs.values) {
+      var startedAt = seg.startedAt;
+      if (seg.state != _SegState.loading ||
+          startedAt == null ||
+          seg.seconds <= 0) {
+        continue;
+      }
+      var elapsed = now.difference(startedAt).inMilliseconds / 1000;
+      if (elapsed <= seg.seconds) continue;
+      var current = seg.seconds / elapsed;
+      if (ratio == null || current < ratio) ratio = current;
+    }
+    if (ratio == null) return null;
+    return HlsLiveRelaySupply(ratio: ratio, segmentSeconds: _segmentSeconds);
   }
 
   // ---- 上游列表 ----
@@ -1147,12 +1398,36 @@ class _LiveStream {
     _segs[seg.seq] = seg;
     _byUp[entry.sequence] = seg;
     _upLast = entry.sequence;
+    _noteHost(entry.uri);
+  }
+
+  /// 记下分段所在的主机（[HlsLiveRelay.smartDns] 只管分段的主机）。第一次见到的主机
+  /// 马上在后台解析，结果早一点出来；不是直接连的（见 [_direct]）不解析也不测
+  void _noteHost(Uri uri) {
+    var hosts = HlsLiveRelay.instance._segmentHosts;
+    if (hosts.length > 64) hosts.clear();
+    if (hosts.add(uri.host) &&
+        HlsLiveRelay.smartDns &&
+        io.InternetAddress.tryParse(uri.host) == null &&
+        _direct(uri)) {
+      SmartDns.instance.lookup(uri.host, uri.port);
+    }
+  }
+
+  /// HttpClient 连这个地址是不是直接连（环境变量没有让它经别的主机转发）
+  static bool _direct(Uri uri) {
+    try {
+      return io.HttpClient.findProxyFromEnvironment(uri) == "DIRECT";
+    } catch (_) {
+      return true;
+    }
   }
 
   /// 列表里同一段换了地址（签名换了）：没下完的用新地址，失败过的可以再下
   void _updateUri(_Seg seg, Uri uri) {
     if (seg.uri == uri) return;
     seg.uri = uri;
+    _noteHost(uri);
     if (seg.state == _SegState.failed) {
       seg.state = _SegState.idle;
       seg.failStatus = 0;
@@ -1166,9 +1441,12 @@ class _LiveStream {
 
   /// 给播放器的列表；[upTo] 不为空时只列到这一段
   String _render({int? upTo}) {
+    var keep = upTo == null ? _keepFrom() : null;
     var listed = [
       for (var seg in _segs.values)
-        if (seg.listed && (upTo == null || seg.seq <= upTo)) seg,
+        if ((seg.listed || (keep != null && seg.seq >= keep)) &&
+            (upTo == null || seg.seq <= upTo))
+          seg,
     ];
     // 上游的 TARGETDURATION 常常比分段长得多（Kick：6 秒，分段 2 秒）。播放器读到没变的列表时
     // 隔这个值的一半再问，所以按分段实际的时长写
@@ -1184,8 +1462,13 @@ class _LiveStream {
       ..writeln(
         "#EXT-X-MEDIA-SEQUENCE:${listed.isEmpty ? _nextSeq : listed.first.seq}",
       );
-    if (_discBase > 0) {
-      out.writeln("#EXT-X-DISCONTINUITY-SEQUENCE:$_discBase");
+    // 滑出上游列表时已经记过一次的断点，还列着的要减回来
+    var disc = _discBase;
+    for (var seg in listed) {
+      if (!seg.listed && seg.discontinuity) disc--;
+    }
+    if (disc > 0) {
+      out.writeln("#EXT-X-DISCONTINUITY-SEQUENCE:$disc");
     }
     for (var seg in listed) {
       if (seg.discontinuity) out.writeln("#EXT-X-DISCONTINUITY");
@@ -1202,11 +1485,31 @@ class _LiveStream {
     return out.toString();
   }
 
+  /// 播放器落后到上游列表以外时，列表从哪一段开始；不用多列时为 null。
+  ///
+  /// 列表只照上游的写的话，播放器要读的下一段一滑出去，ffmpeg 就直接跳到列表的开头
+  /// （skipping N segments ahead），中间几段画面没了，声音的时间也跳一下；这几段中转
+  /// 多半已经提前下好，等于白下。所以落后不太多时照样列着，让它接着读。
+  /// 其中有上游已经删掉的分段时，播放器读它得到 404，自己跳到下一段
+  int? _keepFrom() {
+    if (_playerSeq < 0) return null;
+    var behind = 0.0;
+    int? firstListed;
+    for (var seg in _segs.values) {
+      if (seg.listed) firstListed ??= seg.seq;
+      if (seg.seq > _playerSeq) behind += seg.seconds;
+    }
+    if (firstListed == null || firstListed <= _playerSeq) return null;
+    if (behind > HlsLiveRelay.maxLag.inMilliseconds / 1000) return null;
+    return _playerSeq;
+  }
+
   // ---- 给播放器 ----
 
   Future<void> servePlaylist(io.HttpRequest request) async {
     var response = request.response;
     var now = DateTime.now();
+    _playerCameAt ??= _age.elapsedMilliseconds / 1000;
     var servedAt = _servedAt;
     // 第一次来读，或者隔了很久又来读：播放器新打开
     var opened = servedAt == null || now.difference(lastRequest) >= _t.idle;
@@ -1446,6 +1749,8 @@ class _LiveStream {
     written();
     if (complete) {
       stats.served++;
+      _firstServedAt ??= _age.elapsedMilliseconds / 1000;
+      if (stats.served == 3) _reportOpening();
       try {
         // 写完了：先关掉写的这一边，等播放器读完自己断开
         unawaited(socket.close().catchError((_) {}));
@@ -1519,8 +1824,11 @@ class _LiveStream {
   void _startDownload(_Seg seg) {
     if (seg.state != _SegState.idle || _disposed) return;
     seg.state = _SegState.loading;
+    seg.startedAt = DateTime.now();
+    seg.slowChecks = 0;
     var run = ++seg.run;
     _running++;
+    _watchTimer ??= Timer.periodic(_t.raceCheck, (_) => _watch());
     unawaited(
       _download(seg, run)
           .catchError((Object e) {
@@ -1557,6 +1865,7 @@ class _LiveStream {
           seg.total = seg.length;
           seg.cancel = null;
           stats.segments++;
+          _noteDone(seg);
           seg.notify();
           return;
         case _Outcome.gone:
@@ -1585,107 +1894,404 @@ class _LiveStream {
     }
   }
 
-  /// 请求一次：从已有的位置接着下。返回结果和上游的状态码
+  /// 一段下完：记下用了多久、一秒的内容有多少字节
+  void _noteDone(_Seg seg) {
+    var startedAt = seg.startedAt;
+    if (startedAt == null || seg.seconds <= 0 || seg.length == 0) return;
+    var now = DateTime.now();
+    var took = now.difference(startedAt).inMilliseconds / 1000;
+    if (took < 0.001) took = 0.001;
+    var need = seg.length / seg.seconds;
+    var known = _need;
+    _need = known == null ? need : known * 0.7 + need * 0.3;
+    _lastRate = seg.length / took;
+    _lastRateAt = now;
+    _took.addLast((seg.seconds, took));
+    while (_took.length > 3) {
+      _took.removeFirst();
+    }
+    if (took > seg.seconds) stats.late++;
+    if (_firstTook.length < 4) _firstTook.add(took);
+    _winCount++;
+    _winTook += took;
+    if (took > _winSlowest) _winSlowest = took;
+  }
+
+  static String _mbps(double bytesPerSecond) =>
+      (bytesPerSecond * 8 / 1000000).toStringAsFixed(1);
+
+  /// 隔一会儿看一次各段下得快不快（[HlsLiveRelayTimings.raceCheck]）。
+  ///
+  /// 连接没断、只是慢的时候，“不动了就换连接”那一条管不到：实测同一时间别的连接有
+  /// 10～19 Mbps，慢的那个长连接只有 3～4 Mbps（1080p60 要 8 Mbps），而且会一直被复用，
+  /// 播放器越落越多。所以一段开始收数据 [HlsLiveRelayTimings.raceAfter] 以后连着两次
+  /// 都慢，就给它再开一个连接（[_Seg.race]）。算慢的条件：
+  /// - 比播放要的速度（[_need]）慢；
+  /// - 或者不到别的连接的一半，同时没有播放速度的 1.5 倍（刚打开、还不知道播放速度时只看前一半）。
+  /// 一次只给一段开，先顾序号小的（播放器先读到）
+  void _watch() {
+    if (_disposed || _running == 0) {
+      _watchTimer?.cancel();
+      _watchTimer = null;
+      return;
+    }
+    var now = DateTime.now();
+    var nowMs = now.millisecondsSinceEpoch;
+    var loading = [
+      for (var seg in _segs.values)
+        if (seg.state == _SegState.loading) seg,
+    ];
+    if (loading.any((seg) => seg.racing)) return;
+    var hold = _raceHoldUntil;
+    var held = hold != null && now.isBefore(hold);
+    var need = _need;
+    for (var seg in loading) {
+      var race = seg.race;
+      var feed = seg.feeds.length == 1 ? seg.feeds.first : null;
+      var first = feed?.firstByteAt;
+      if (race == null ||
+          feed == null ||
+          first == null ||
+          now.difference(first) < _t.raceAfter) {
+        seg.slowChecks = 0;
+        continue;
+      }
+      var rate = feed.rate(nowMs);
+      // 别的连接当前的速度、最近下完的一段的速度里最快的
+      double? best;
+      var lastAt = _lastRateAt;
+      if (lastAt != null &&
+          now.difference(lastAt) < const Duration(seconds: 20)) {
+        best = _lastRate;
+      }
+      for (var other in loading) {
+        if (identical(other, seg)) continue;
+        for (var item in other.feeds) {
+          if (item.firstByteAt == null) continue;
+          var value = item.rate(nowMs);
+          if (best == null || value > best) best = value;
+        }
+      }
+      var slow =
+          (need != null && rate < need) ||
+          (best != null &&
+              rate < best * 0.5 &&
+              (need == null || rate < need * 1.5));
+      // 剩下的不到一秒就能下完：不用再开
+      if (slow && need != null && need * seg.seconds - seg.length < rate) {
+        slow = false;
+      }
+      if (!slow) {
+        seg.slowChecks = 0;
+        continue;
+      }
+      seg.slowChecks++;
+      if (seg.slowChecks < 2 || held) continue;
+      seg.slowChecks = 0;
+      if (!race()) continue;
+      CoreLog.i(
+        "HLS 直播中转：分段 ${seg.seq} 下得慢（${_mbps(rate)} Mbps"
+        "${need == null ? "" : "，播放要 ${_mbps(need)} Mbps"}"
+        "${feed.edge.isEmpty ? "" : "，节点 ${feed.edge}"}），再开一个连接",
+      );
+      return;
+    }
+  }
+
+  /// 响应头的第一个值。同一个头出现两次时 HttpHeaders.value 会抛错，这里不用它
+  static String? _header(io.HttpHeaders headers, String name) {
+    var values = headers[name];
+    return values == null || values.isEmpty ? null : values.first;
+  }
+
+  static final RegExp _edgeText = RegExp(r"^[A-Za-z0-9._\-]{1,24}$");
+
+  /// 响应头里的 CDN 节点标识（CloudFront、Fastly、Cloudflare），写日志用
+  static String _edgeOf(io.HttpHeaders headers) {
+    var value =
+        _header(headers, "x-amz-cf-pop") ??
+        _header(headers, "x-served-by") ??
+        "";
+    if (value.isEmpty) {
+      var ray = _header(headers, "cf-ray") ?? "";
+      var dash = ray.lastIndexOf("-");
+      if (dash >= 0) value = ray.substring(dash + 1);
+    }
+    return _edgeText.hasMatch(value) ? value : "";
+  }
+
+  /// 下一轮：从已有的位置接着下，返回结果和上游的状态码。
+  ///
+  /// 先发一个请求。[_watch] 看到它太慢时再加一个（[_Seg.race]），从当时的位置要
+  /// （Range；上游不认时它整段从头给，已有的部分丢掉）。两个响应各自记着自己的位置，
+  /// 收到的字节里分段还没有的部分接上去：
+  /// - 新开的追上来而且明显更快（速度是原来的 1.3 倍以上）：原来的连接关掉，慢的长连接不再被复用；
+  /// - 两边差不多快：都留着下完，一段时间内不再开（[HlsLiveRelayTimings.raceHold]）
   Future<(_Outcome, int)> _attempt(_Seg seg, int run) async {
-    var offset = seg.length;
-    var res = await _open(seg, offset);
-    if (res == null) return (_Outcome.retry, 0);
     bool current() =>
         !_disposed && seg.run == run && seg.state == _SegState.loading;
-    if (!current()) {
-      _discard(res);
-      return (_Outcome.retry, 0);
-    }
-    var status = res.statusCode;
-    if (status == 403 || status == 404 || status == 410) {
-      unawaited(res.drain<void>().catchError((_) {}));
-      return (_Outcome.gone, status);
-    }
-    if (status == io.HttpStatus.requestedRangeNotSatisfiable && offset > 0) {
-      // 续传的位置已经是末尾：上一次其实下完了
-      unawaited(res.drain<void>().catchError((_) {}));
-      return (_Outcome.done, status);
-    }
-    var skip = 0;
-    if (status == io.HttpStatus.partialContent) {
-      var start = _rangeStart(res.headers.value("content-range"));
-      if (offset == 0 || start != offset) {
-        _discard(res);
-        seg.noRange = true;
-        return (_Outcome.retry, status);
+    var result = Completer<(_Outcome, int)>();
+    var feeds = seg.feeds..clear();
+    var opening = 0;
+    var raced = false;
+    var won = false;
+    // 另开的连接用的 HttpClient：新建的，里面没有留着的连接，发出去的一定是新连接。
+    // 用共用的那个的话，可能拿到另一个同样慢的长连接
+    io.HttpClient? spare;
+
+    void finish(_Outcome outcome, int status) {
+      if (result.isCompleted) return;
+      for (var feed in feeds) {
+        feed.close();
       }
-    } else if (status == io.HttpStatus.ok) {
-      // 上游没按 Range 给：整段重新来，前面已有的部分丢掉
-      skip = offset;
-    } else {
-      unawaited(res.drain<void>().catchError((_) {}));
-      return (_Outcome.retry, status);
-    }
-    var length = res.contentLength;
-    if (length >= 0) {
-      seg.total = status == io.HttpStatus.partialContent
-          ? offset + length
-          : length;
-    }
-    var result = Completer<_Outcome>();
-    Timer? stall;
-    StreamSubscription<List<int>>? sub;
-    void end(_Outcome outcome) {
-      stall?.cancel();
-      if (!result.isCompleted) result.complete(outcome);
+      feeds.clear();
+      seg.racing = false;
+      spare?.close(force: true);
+      spare = null;
+      if (raced && !won) {
+        _raceMisses++;
+        var wait = _t.raceHold * (1 << (_raceMisses > 3 ? 2 : _raceMisses - 1));
+        _raceHoldUntil = DateTime.now().add(wait);
+        CoreLog.i(
+          "HLS 直播中转：分段 ${seg.seq} 新开的连接没有更快，"
+          "${wait.inSeconds} 秒内不再开",
+        );
+      }
+      result.complete((outcome, status));
     }
 
-    void arm() {
-      stall?.cancel();
-      stall = Timer(_t.stall, () {
-        // 连接不动了：断开，换一个连接接着下
-        stats.stalls++;
-        unawaited(sub?.cancel());
-        end(_Outcome.retry);
-      });
+    // 没有请求在下、也没有在等响应头：这一轮没下完，回去重试
+    void settle() {
+      if (feeds.isEmpty && opening == 0) finish(_Outcome.retry, 0);
     }
 
-    seg.cancel = () {
-      unawaited(sub?.cancel());
-      end(_Outcome.retry);
-    };
-    arm();
-    sub = res.listen(
-      (data) {
-        arm();
-        var chunk = data is Uint8List ? data : Uint8List.fromList(data);
-        if (skip > 0) {
-          if (chunk.length <= skip) {
-            skip -= chunk.length;
+    void drop(_Feed feed) {
+      feed.close();
+      feeds.remove(feed);
+    }
+
+    // 新开的连接给出了分段还没有的字节（追上了原来的）。它明显更快时原来的连接关掉；
+    // 两边差不多快时都留着，谁先给出后面的字节就接谁的
+    void overtook(_Feed racer) {
+      if (won) return;
+      var now = DateTime.now().millisecondsSinceEpoch;
+      var mine = racer.rate(now);
+      for (var other in feeds) {
+        if (!identical(other, racer) && mine < other.rate(now) * 1.3) return;
+      }
+      won = true;
+      stats.raceWins++;
+      _raceMisses = 0;
+      _raceHoldUntil = null;
+      // 以后的分段都用新连接这一个 HttpClient，原来留着的连接不再用
+      var fresh = spare;
+      spare = null;
+      if (fresh != null) HlsLiveRelay.instance._adopt(fresh);
+      var from = "";
+      for (var other in List.of(feeds)) {
+        if (identical(other, racer)) continue;
+        from = other.edge;
+        var remote = other.remote;
+        if (remote != null && HlsLiveRelay.smartDns) {
+          SmartDns.instance.demote(seg.uri.host, remote);
+        }
+        drop(other);
+      }
+      CoreLog.i(
+        "HLS 直播中转：分段 ${seg.seq} 新开的连接接上了，慢的连接关掉"
+        "${racer.edge.isEmpty ? "" : "（节点 ${from.isEmpty ? "?" : from} → ${racer.edge}）"}",
+      );
+    }
+
+    // [take] 正在处理的响应做出的下载；处理到一半出错时据此收尾
+    _Feed? taking;
+
+    // 响应头回来了：按状态码处理，能用的接到分段后面
+    void take(io.HttpClientResponse res, int offset, bool racer) {
+      if (result.isCompleted) {
+        _discard(res);
+        return;
+      }
+      if (!current()) {
+        _discard(res);
+        finish(_Outcome.retry, 0);
+        return;
+      }
+      var status = res.statusCode;
+      // 新开的那个请求不成不算数：原来的还在下
+      void bad(_Outcome outcome) {
+        if (racer) {
+          settle();
+        } else {
+          finish(outcome, status);
+        }
+      }
+
+      if (status == 403 || status == 404 || status == 410) {
+        unawaited(res.drain<void>().catchError((_) {}));
+        bad(_Outcome.gone);
+        return;
+      }
+      if (status == io.HttpStatus.requestedRangeNotSatisfiable && offset > 0) {
+        // 续传的位置已经是末尾：上一次其实下完了
+        unawaited(res.drain<void>().catchError((_) {}));
+        bad(_Outcome.done);
+        return;
+      }
+      var pos = 0;
+      if (status == io.HttpStatus.partialContent) {
+        var start = _rangeStart(_header(res.headers, "content-range"));
+        if (offset == 0 || start != offset) {
+          _discard(res);
+          seg.noRange = true;
+          bad(_Outcome.retry);
+          return;
+        }
+        pos = offset;
+      } else if (status != io.HttpStatus.ok) {
+        unawaited(res.drain<void>().catchError((_) {}));
+        bad(_Outcome.retry);
+        return;
+      }
+      // 200 是上游没按 Range 给：位置从 0 算，分段已有的部分丢掉
+      var feed = _Feed(racer: racer, pos: pos)
+        ..edge = _edgeOf(res.headers)
+        ..remote = res.connectionInfo?.remoteAddress;
+      taking = feed;
+      var length = res.contentLength;
+      if (length >= 0) {
+        feed.total = pos + length;
+        seg.total = feed.total;
+      }
+
+      void arm() {
+        feed.stall?.cancel();
+        feed.stall = Timer(_t.stall, () {
+          // 连接不动了：断开。另一个请求还在下就靠它，没有就换一个连接接着下
+          stats.stalls++;
+          drop(feed);
+          settle();
+        });
+      }
+
+      feeds.add(feed);
+      arm();
+      feed.sub = res.listen(
+        (data) {
+          if (feed.closed) return;
+          arm();
+          var now = DateTime.now();
+          feed.firstByteAt ??= now;
+          feed.note(data.length, now.millisecondsSinceEpoch);
+          var skip = seg.length - feed.pos;
+          if (skip < 0) {
+            // 位置对不上（不该发生）：这个响应不用了
+            drop(feed);
+            settle();
             return;
           }
-          chunk = Uint8List.sublistView(chunk, skip);
-          skip = 0;
+          feed.pos += data.length;
+          if (skip >= data.length) return;
+          var chunk = data is Uint8List ? data : Uint8List.fromList(data);
+          if (skip > 0) chunk = Uint8List.sublistView(chunk, skip);
+          feed.added += chunk.length;
+          stats.bytes += chunk.length;
+          speed.add(chunk.length);
+          seg.add(chunk);
+          if (racer) overtook(feed);
+        },
+        onError: (Object _) {
+          drop(feed);
+          settle();
+        },
+        onDone: () {
+          if (feed.closed) return;
+          feed.closed = true;
+          feed.stall?.cancel();
+          feeds.remove(feed);
+          var total = feed.total;
+          if ((total == null || feed.pos >= total) && feed.pos >= seg.length) {
+            _edge = feed.edge;
+            _remote = feed.remote?.address ?? "";
+            finish(_Outcome.done, status);
+          } else {
+            settle();
+          }
+        },
+        cancelOnError: true,
+      );
+    }
+
+    Future<void> launch({required bool racer}) async {
+      opening++;
+      var offset = seg.length;
+      io.HttpClientResponse? res;
+      try {
+        res = await _open(seg, offset, via: racer ? spare : null);
+      } catch (_) {
+        // 当作没有响应
+      } finally {
+        opening--;
+      }
+      if (res == null) {
+        settle();
+        return;
+      }
+      taking = null;
+      try {
+        take(res, offset, racer);
+      } catch (e) {
+        // 意料之外的错（比如响应头不合规）：这个响应不用了，这一轮照常收尾。
+        // 不接住的话这一轮永远不结束，分段一直停在下载中
+        CoreLog.w("HLS 直播中转：分段 ${seg.seq} 的响应处理出错，${_brief(e)}");
+        var feed = taking;
+        if (feed != null) drop(feed);
+        if (feed?.sub == null) {
+          try {
+            _discard(res);
+          } catch (_) {
+            // 已经有人在读了
+          }
         }
-        if (chunk.isEmpty) return;
-        stats.bytes += chunk.length;
-        speed.add(chunk.length);
-        seg.add(chunk);
-      },
-      onError: (Object _) => end(_Outcome.retry),
-      onDone: () {
-        var total = seg.total;
-        end(
-          total != null && seg.length < total ? _Outcome.retry : _Outcome.done,
-        );
-      },
-      cancelOnError: true,
-    );
+        settle();
+      }
+    }
+
+    seg.cancel = () => finish(_Outcome.retry, 0);
+    seg.race = () {
+      if (result.isCompleted || raced || opening > 0 || feeds.length != 1) {
+        return false;
+      }
+      raced = true;
+      seg.racing = true;
+      stats.races++;
+      spare = HlsLiveRelay.instance._newClient();
+      // 挑过地址的主机：新开的连接不要再连慢的这个地址，换一个节点试
+      var host = seg.uri.host;
+      if (HlsLiveRelay.smartDns) {
+        SmartDns.instance.avoidNext(host, feeds.first.remote);
+      }
+      unawaited(
+        launch(racer: true).whenComplete(() {
+          SmartDns.instance.avoidDone(host);
+        }),
+      );
+      return true;
+    };
+    unawaited(launch(racer: false));
     var outcome = await result.future;
-    if (seg.run == run) seg.cancel = null;
-    return (outcome, status);
+    if (seg.run == run) {
+      seg.cancel = null;
+      seg.race = null;
+    }
+    return outcome;
   }
 
   static int _rangeStart(String? contentRange) {
     var match = contentRange == null
         ? null
         : RegExp(r"bytes\s+(\d+)-").firstMatch(contentRange);
-    return match == null ? -1 : int.parse(match.group(1)!);
+    return match == null ? -1 : int.tryParse(match.group(1)!) ?? -1;
   }
 
   static void _discard(io.HttpClientResponse response) {
@@ -1693,8 +2299,12 @@ class _LiveStream {
   }
 
   /// 发分段请求，等到响应头。[HlsLiveRelayTimings.hedge] 内没回来就再发一个，用先回来的；
-  /// [HlsLiveRelayTimings.headerTimeout] 内都没回来返回 null
-  Future<io.HttpClientResponse?> _open(_Seg seg, int offset) {
+  /// [HlsLiveRelayTimings.headerTimeout] 内都没回来返回 null。[via] 不为空时用它发
+  Future<io.HttpClientResponse?> _open(
+    _Seg seg,
+    int offset, {
+    io.HttpClient? via,
+  }) {
     var result = Completer<io.HttpClientResponse?>();
     var tries = <_Try>[];
     var pending = 0;
@@ -1712,7 +2322,7 @@ class _LiveStream {
       pending++;
       () async {
         try {
-          var request = await client.getUrl(seg.uri);
+          var request = await (via ?? client).getUrl(seg.uri);
           attempt.request = request;
           if (attempt.cancelled || result.isCompleted) {
             request.abort();
