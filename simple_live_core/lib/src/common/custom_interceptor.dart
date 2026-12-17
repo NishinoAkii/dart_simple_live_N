@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import 'core_log.dart';
+import 'server_clock.dart';
 
 class CustomInterceptor extends Interceptor {
   @override
@@ -49,6 +50,11 @@ Response Data：${err.response?.data}''', err.stackTrace);
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
+    ServerClock.note(
+      response.requestOptions.uri.host,
+      response.headers["date"]?.first,
+      age: response.headers["age"]?.first,
+    );
     var time = DateTime.now().millisecondsSinceEpoch -
         response.requestOptions.extra["ts"];
     if (CoreLog.requestLogType == RequestLogType.all) {

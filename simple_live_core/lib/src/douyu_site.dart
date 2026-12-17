@@ -11,6 +11,7 @@ import 'package:simple_live_core/src/common/http_client.dart';
 import 'package:simple_live_core/src/common/play_login.dart';
 import 'package:simple_live_core/src/common/room_area.dart';
 import 'package:simple_live_core/src/common/search_parser.dart';
+import 'package:simple_live_core/src/common/server_clock.dart';
 import 'package:simple_live_core/src/danmaku/douyu_danmaku.dart';
 import 'package:simple_live_core/src/danmaku/douyu_emotes.dart';
 import 'package:simple_live_core/src/danmaku/douyu_super_chat.dart';
@@ -153,8 +154,8 @@ class DouyuSite with DouyuAccountFollows implements LiveSite, LiveRankSite {
   /// 取流时续期登录最多这么久一次（过期的 Cookie 续不出新的时不每次都去续）
   static const Duration kPlayRenewGap = Duration(minutes: 10);
 
-  /// 现在的时间（测试时换掉）
-  DateTime Function() playClock = DateTime.now;
+  /// 取流签名用的时间：斗鱼那边的，设备时钟不准也能播（测试时换掉）
+  DateTime Function() playClock = () => ServerClock.now("www.douyu.com");
 
   DateTime? _loginPlayRetryAt;
   DateTime? _playRenewedAt;
@@ -195,7 +196,8 @@ class DouyuSite with DouyuAccountFollows implements LiveSite, LiveRankSite {
       return guest;
     }
     var renew = onCookieExpired;
-    if (renew != null && (cookie.isEmpty || DouyuCookie.expired(cookie))) {
+    if (renew != null &&
+        (cookie.isEmpty || DouyuCookie.expired(cookie, now: playClock()))) {
       // 正在续的那一次一起等；没有在续的，离上次续完满 [kPlayRenewGap] 再续
       var running = _playRenewal;
       var last = _playRenewedAt;
@@ -563,7 +565,11 @@ class DouyuSite with DouyuAccountFollows implements LiveSite, LiveRankSite {
       status: roomInfo["show_status"] == 1 && roomInfo["videoLoop"] != 1,
       danmakuData: roomInfo["room_id"].toString(),
       // 游客取流的签名；登录后取流用网页现在的那套（见 _play）
-      data: DouyuSign.getSign(crptext, roomInfo["room_id"].toString()),
+      data: DouyuSign.getSign(
+        crptext,
+        roomInfo["room_id"].toString(),
+        now: playClock(),
+      ),
       url: "https://www.douyu.com/$roomId",
       isRecord: roomInfo["videoLoop"] == 1,
       showTime: showTime,

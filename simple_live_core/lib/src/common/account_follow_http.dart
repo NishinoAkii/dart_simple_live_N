@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:simple_live_core/src/common/kick_http.dart';
+import 'package:simple_live_core/src/common/server_clock.dart';
 import 'package:simple_live_core/src/common/youtube_innertube.dart';
 import 'package:simple_live_core/src/interface/live_account_follow_site.dart';
 import 'package:simple_live_core/src/common/core_text.dart';
@@ -94,6 +95,11 @@ class AccountFollowHttp {
             url,
             data: body,
             options: Options(method: method, headers: headers),
+          );
+          ServerClock.note(
+            url.host,
+            response.headers["date"]?.first,
+            age: response.headers["age"]?.first,
           );
           return AccountFollowHttpResponse(
             response.statusCode ?? 0,

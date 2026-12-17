@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.28.4 (12807)
+
+### Fixed
+
+- Fixed a timestamp error that kept Douyu rooms from playing when the device clock was wrong.
+
 ## 1.28.3 (12806)
 
 ### New
