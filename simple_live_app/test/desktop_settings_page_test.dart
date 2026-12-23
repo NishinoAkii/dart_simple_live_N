@@ -29,9 +29,15 @@ void main() {
     await tester.pump();
   }
 
+  /// 标题是 [title] 的那一行（“一键静音方式”右边也显示“静音”，按标题找）
+  Finder row(String title) => find.byWidgetPredicate((widget) =>
+      widget is ListTile &&
+      widget.title is Text &&
+      (widget.title as Text).data == title);
+
   /// 某个动作那一行右边显示的键
   Finder keyOf(String action) => find.descendant(
-        of: find.widgetWithText(ListTile, action),
+        of: row(action),
         matching: find.byType(ShortcutKeyCap),
       );
 
@@ -43,7 +49,7 @@ void main() {
     await open(tester);
     expect(find.text("启用快捷键"), findsOneWidget);
     for (var action in ShortcutAction.values) {
-      expect(find.widgetWithText(ListTile, action.label), findsOneWidget);
+      expect(row(action.label), findsOneWidget);
     }
     expect(capLabel(tester, keyOf("全屏")), "F");
     expect(capLabel(tester, keyOf("暂停和继续")), "空格");
@@ -80,9 +86,9 @@ void main() {
     await open(tester);
     await tester.tap(find.widgetWithText(ListTile, "全屏"));
     await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
-    expect(find.text("Shift、Ctrl、Alt 这类键不能单独使用"), findsOneWidget);
+    expect(find.text("← 和 → 用于回放页快进、快退和直播间切换标签"), findsOneWidget);
     var ok = tester.widget<TextButton>(find.widgetWithText(TextButton, "确定"));
     expect(ok.onPressed, isNull);
 
@@ -94,15 +100,12 @@ void main() {
 
   testWidgets("关闭一个快捷键、恢复默认、关掉整个快捷键", (tester) async {
     await open(tester);
-    await tester.tap(find.widgetWithText(ListTile, "静音"));
+    await tester.tap(row("静音"));
     await tester.pumpAndSettle();
     await tester.tap(find.text("关闭此快捷键"));
     await tester.pumpAndSettle();
     expect(shortcuts.bindings.value[ShortcutAction.mute], isNull);
-    expect(
-        find.descendant(
-            of: find.widgetWithText(ListTile, "静音"),
-            matching: find.text("未设置")),
+    expect(find.descendant(of: row("静音"), matching: find.text("未设置")),
         findsOneWidget);
 
     await tester.tap(find.text("恢复默认按键"));
@@ -125,5 +128,78 @@ void main() {
     await tester.tap(find.text("取消"));
     await tester.pumpAndSettle();
     expect(shortcuts.captureState()["imeOff"], isFalse);
+  });
+
+  group("一键静音", () {
+    tearDown(() => DesktopShortcuts.debugCanHide = null);
+
+    testWidgets("默认 Esc、静音；选了静音并最小化就存下来", (tester) async {
+      DesktopShortcuts.debugCanHide = true;
+      await open(tester);
+      expect(capLabel(tester, keyOf("一键静音")), "Esc");
+      expect(find.descendant(of: row("一键静音方式"), matching: find.text("静音")),
+          findsOneWidget);
+      await tester.tap(row("一键静音方式"));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(RadioListTile<QuickMuteMode>, "关闭"),
+          findsOneWidget);
+      await tester.tap(find.text("静音并最小化"));
+      await tester.pumpAndSettle();
+      expect(shortcuts.quickMuteMode.value, QuickMuteMode.hide);
+      expect(storage.values[DesktopShortcuts.kQuickMuteMode], "hide");
+      expect(find.descendant(of: row("一键静音方式"), matching: find.text("静音并最小化")),
+          findsOneWidget);
+    });
+
+    testWidgets("不能藏窗口的系统上没有“静音并最小化”，存着的当作静音", (tester) async {
+      DesktopShortcuts.debugCanHide = false;
+      shortcuts.setQuickMuteMode(QuickMuteMode.hide);
+      await open(tester);
+      expect(find.descendant(of: row("一键静音方式"), matching: find.text("静音")),
+          findsOneWidget);
+      await tester.tap(row("一键静音方式"));
+      await tester.pumpAndSettle();
+      expect(find.text("静音并最小化"), findsNothing);
+    });
+
+    testWidgets("改键时 Esc 照旧关掉对话框；改成别的键以后，恢复默认把 Esc 拿回来", (tester) async {
+      await open(tester);
+      await tester.tap(row("一键静音"));
+      await tester.pumpAndSettle();
+      // 已经是默认键：不显示恢复默认
+      expect(find.textContaining("恢复默认（"), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text("设置「一键静音」的按键"), findsNothing);
+
+      shortcuts.setKey(ShortcutAction.quickMute, LogicalKeyboardKey.keyQ);
+      await tester.pump();
+      await tester.tap(row("一键静音"));
+      await tester.pumpAndSettle();
+      expect(find.text("当前：Q"), findsOneWidget);
+      await tester.tap(find.text("恢复默认（Esc）"));
+      await tester.pump();
+      expect(find.text("恢复默认（Esc）"), findsNothing);
+      await tester.tap(find.text("确定"));
+      await tester.pumpAndSettle();
+      expect(shortcuts.bindings.value[ShortcutAction.quickMute],
+          LogicalKeyboardKey.escape);
+      expect(capLabel(tester, keyOf("一键静音")), "Esc");
+    });
+
+    testWidgets("别的动作的改键对话框里按 Esc：关掉对话框，Esc 不会给别的动作", (tester) async {
+      await open(tester);
+      await tester.tap(row("截图"));
+      await tester.pumpAndSettle();
+      // 截图的默认键 S 就是现在的键：没有恢复默认
+      expect(find.textContaining("恢复默认（"), findsNothing);
+      expect(
+          ShortcutKeys.reservedReason(
+              LogicalKeyboardKey.escape, ShortcutAction.screenshot),
+          isNotNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(shortcuts.bindings.value, ShortcutKeys.defaultMap);
+    });
   });
 }

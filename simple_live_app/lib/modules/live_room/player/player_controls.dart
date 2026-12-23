@@ -27,6 +27,7 @@ import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/video_stats_overlay.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
+import 'package:simple_live_app/modules/live_room/player/top_bar_clock.dart';
 import 'package:simple_live_app/modules/live_room/player/voice_room_view.dart';
 import 'package:simple_live_app/modules/live_room/player/stream_tuning.dart';
 import 'package:simple_live_app/modules/live_room/player/window_full_frame.dart';
@@ -157,115 +158,7 @@ Widget buildFullControls(
                 ? 0
                 : -(48 + padding.top),
             duration: const Duration(milliseconds: 200),
-            child: Container(
-              height: 48 + padding.top,
-              padding: EdgeInsets.only(
-                left: padding.left + 12,
-                right: padding.right + 12,
-                top: padding.top,
-              ),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black87,
-                  ],
-                ),
-              ),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () {
-                      if (controller.smallWindowState.value) {
-                        controller.exitSmallWindow();
-                      } else {
-                        controller.exitFull();
-                      }
-                    },
-                    icon: const Icon(
-                      Icons.arrow_back,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                  // 返回键右边：显示、隐藏视频信息
-                  VideoStatsToggleButton(
-                    controller: controller.capture,
-                    color: Colors.white,
-                  ),
-                  AppStyle.hGap4,
-                  Expanded(
-                    child: Text(
-                      "${controller.detail.value?.title} - ${controller.detail.value?.userName}",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 16),
-                    ),
-                  ),
-                  AppStyle.hGap12,
-                  // 截图键不进画面录制
-                  CaptureButtonVisibility(
-                    scope: controller.capture.scope,
-                    child: IconButton(
-                      onPressed: () {
-                        controller.saveScreenshot();
-                      },
-                      icon: const Icon(
-                        Icons.camera_alt_outlined,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                  // 榜单（设置里关掉“显示榜单”时没有）
-                  if (controller.showRank)
-                    IconButton(
-                      tooltip: "榜单".t,
-                      onPressed: () => showLiveRank(controller),
-                      icon: const Icon(
-                        Remix.trophy_line,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                  IconButton(
-                    onPressed: () {
-                      showFollowUser(controller);
-                    },
-                    icon: const Icon(
-                      Remix.play_list_2_line,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                  Visibility(
-                    visible: Platform.isAndroid || Platform.isIOS,
-                    child: IconButton(
-                      onPressed: () {
-                        controller.enablePIP();
-                      },
-                      icon: const Icon(
-                        Icons.picture_in_picture,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () {
-                      showPlayerSettings(controller);
-                    },
-                    icon: const Icon(
-                      Icons.more_horiz,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            child: buildFullTopBar(controller, padding),
           ),
         ),
         // 底部
@@ -483,18 +376,18 @@ Widget buildControls(
   );
 }
 
-/// 声音按钮，手机和电脑在同一个位置：电脑上点开音量条（静音时图标换成静音的）；
+/// 声音按钮，手机和电脑在同一个位置：电脑上点开音量条（静音时图标换成静音的，一键静音时也是）；
 /// 手机上只管静音和取消静音，音量用系统的（音量键、手势）
 Widget buildVolumeButton(LiveRoomController controller, GlobalKey key) {
   var phone = PlayerDragAdjust.usesSystemVolume;
   return Obx(() {
-    var muted = controller.muted.value;
+    var muted = controller.shownMuted;
     return IconButton(
       key: key,
       tooltip: phone ? (muted ? "取消静音".t : "静音".t) : null,
       onPressed: () {
         if (phone) {
-          controller.setMuted(!muted);
+          controller.toggleMuted();
         } else {
           controller.showVolumeSlider(key.currentContext!);
         }
@@ -545,6 +438,139 @@ Widget buildBarRow({
 }
 
 /// 全屏和电脑小窗的底栏
+/// 全屏时的顶部栏：返回、视频信息、标题、时间，右边是截图、榜单、关注列表、
+/// 小窗（手机、平板）、更多。放在 Obx 里用（读了设置和窗口状态）
+Widget buildFullTopBar(LiveRoomController controller, EdgeInsets padding) {
+  // 全屏时的时间（设置里可关闭）：电脑窗口全屏和小窗时任务栏还在，不显示
+  var clockOn = AppSettingsController.instance.fullscreenClock.value &&
+      !controller.windowFullState.value &&
+      !controller.smallWindowState.value;
+  var rank = controller.showRank;
+  return Container(
+    height: 48 + padding.top,
+    padding: EdgeInsets.only(
+      left: padding.left + 12,
+      right: padding.right + 12,
+      top: padding.top,
+    ),
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [
+          Colors.transparent,
+          Colors.black87,
+        ],
+      ),
+    ),
+    child: LayoutBuilder(builder: (context, constraints) {
+      // 右边一组按键前面放时间：按键都放得下、标题还留得出一点地方时
+      var buttons = 5 +
+          (rank ? 1 : 0) +
+          (Platform.isAndroid || Platform.isIOS ? 1 : 0);
+      var clockWidth = TopBarClock.widthOf(context);
+      var clock = clockOn &&
+          constraints.maxWidth - buttons * 48 - 16 >=
+              clockWidth + kTopBarMinTitleWidth;
+      return Row(
+        children: [
+          IconButton(
+            onPressed: () {
+              if (controller.smallWindowState.value) {
+                controller.exitSmallWindow();
+              } else {
+                controller.exitFull();
+              }
+            },
+            icon: const Icon(
+              Icons.arrow_back,
+              color: Colors.white,
+              size: 24,
+            ),
+          ),
+          // 返回键右边：显示、隐藏视频信息
+          VideoStatsToggleButton(
+            controller: controller.capture,
+            color: Colors.white,
+          ),
+          AppStyle.hGap4,
+          Expanded(
+            child: Text(
+              "${controller.detail.value?.title} - ${controller.detail.value?.userName}",
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+            ),
+          ),
+          if (clock) const TopBarClock(),
+          AppStyle.hGap12,
+          // 截图键不进画面录制
+          CaptureButtonVisibility(
+            scope: controller.capture.scope,
+            child: IconButton(
+              onPressed: () {
+                controller.saveScreenshot();
+              },
+              icon: const Icon(
+                Icons.camera_alt_outlined,
+                color: Colors.white,
+                size: 24,
+              ),
+            ),
+          ),
+          // 榜单（设置里关掉“显示榜单”时没有）
+          if (rank)
+            IconButton(
+              tooltip: "榜单".t,
+              onPressed: () => showLiveRank(controller),
+              icon: const Icon(
+                Remix.trophy_line,
+                color: Colors.white,
+                size: 24,
+              ),
+            ),
+          IconButton(
+            onPressed: () {
+              showFollowUser(controller);
+            },
+            icon: const Icon(
+              Remix.play_list_2_line,
+              color: Colors.white,
+              size: 24,
+            ),
+          ),
+          Visibility(
+            visible: Platform.isAndroid || Platform.isIOS,
+            child: IconButton(
+              onPressed: () {
+                controller.enablePIP();
+              },
+              icon: const Icon(
+                Icons.picture_in_picture,
+                color: Colors.white,
+                size: 24,
+              ),
+            ),
+          ),
+          IconButton(
+            onPressed: () {
+              showPlayerSettings(controller);
+            },
+            icon: const Icon(
+              Icons.more_horiz,
+              color: Colors.white,
+              size: 24,
+            ),
+          ),
+        ],
+      );
+    }),
+  );
+}
+
+/// 全屏顶部栏放时间时标题至少留多宽
+const double kTopBarMinTitleWidth = 48;
+
 Widget buildFullBottomBar(
   LiveRoomController controller,
   EdgeInsets padding,
@@ -824,20 +850,30 @@ Widget buildBottomBar(
         WindowFullButton(controller: controller),
         // iOS 投屏时切换电视聊天栏
         const ExternalDisplayButton(),
-        // iOS 画中画
-        Visibility(
-          visible: Platform.isIOS,
-          child: IconButton(
-            onPressed: () {
-              controller.enablePIP();
-            },
-            icon: const Icon(
-              Icons.picture_in_picture_alt,
-              color: Colors.white,
-              size: 24,
+        // 小窗（iOS 画中画、安卓系统小窗）：不用先进全屏，设置里可关闭。
+        // 听直播时不开小窗（[LiveRoomController.enablePIP]），这时不显示
+        Obx(() {
+          // 先读这两个值：别的平台上 && 短路读不到，Obx 里没有可监听的值会出错
+          var shown = AppSettingsController.instance.bottomBarPip.value;
+          var listening = controller.listen.active.value;
+          return Visibility(
+            visible:
+                shown && !listening && (Platform.isIOS || Platform.isAndroid),
+            child: IconButton(
+              tooltip: "小窗播放".t,
+              onPressed: () {
+                controller.enablePIP();
+              },
+              icon: Icon(
+                Platform.isIOS
+                    ? Icons.picture_in_picture_alt
+                    : Icons.picture_in_picture,
+                color: Colors.white,
+                size: 24,
+              ),
             ),
-          ),
-        ),
+          );
+        }),
       ],
       last: IconButton(
         onPressed: () {

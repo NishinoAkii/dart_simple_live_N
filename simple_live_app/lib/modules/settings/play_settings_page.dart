@@ -238,6 +238,25 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                 ],
                 AppStyle.divider,
                 Obx(
+                  () => SettingsSwitch(
+                    title: "全屏时显示时间".t,
+                    value: controller.fullscreenClock.value,
+                    onChanged: controller.setFullscreenClock,
+                  ),
+                ),
+                // 小窗键：手机、平板不全屏时的底栏（电脑的小窗键一直有）
+                if (Platform.isAndroid || Platform.isIOS) ...[
+                  AppStyle.divider,
+                  Obx(
+                    () => SettingsSwitch(
+                      title: "播放器底栏显示小窗键".t,
+                      value: controller.bottomBarPip.value,
+                      onChanged: controller.setBottomBarPip,
+                    ),
+                  ),
+                ],
+                AppStyle.divider,
+                Obx(
                   () => Visibility(
                     visible: Platform.isAndroid,
                     child: SettingsSwitch(
@@ -350,6 +369,15 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     onChanged: (e) {
                       controller.setChatBubbleStyle(e);
                     },
+                  ),
+                ),
+                AppStyle.divider,
+                Obx(
+                  () => SettingsSwitch(
+                    title: "主播信息和标签栏半透明".t,
+                    subtitle: "竖屏时浮在聊天列表上方，聊天区可多显示几行".t,
+                    value: controller.chatHeaderTranslucent.value,
+                    onChanged: controller.setChatHeaderTranslucent,
                   ),
                 ),
                 AppStyle.divider,

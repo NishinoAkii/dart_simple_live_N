@@ -45,6 +45,9 @@ class FollowUserItem extends StatelessWidget {
   /// 点铃铛：订阅或取消开播提醒。为 null 时不显示铃铛
   final Function()? onToggleNotify;
   final bool playing;
+
+  /// 直播间侧栏“关注”页里用方向键选中的：整行加一圈主题色的框
+  final bool picked;
   const FollowUserItem({
     required this.item,
     this.onRemove,
@@ -52,8 +55,24 @@ class FollowUserItem extends StatelessWidget {
     this.onLongPress,
     this.onToggleNotify,
     this.playing = false,
+    this.picked = false,
     Key? key,
   }) : super(key: key);
+
+  /// 选中时的底色和框，和用键盘移动焦点时的框一个颜色
+  static (Color?, ShapeBorder?) pickedLook(BuildContext context, bool picked) {
+    if (!picked) {
+      return (null, null);
+    }
+    var primary = Theme.of(context).colorScheme.primary;
+    return (
+      primary.withAlpha(28),
+      RoundedRectangleBorder(
+        side: BorderSide(color: primary, width: 2),
+        borderRadius: AppStyle.radius8,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +80,10 @@ class FollowUserItem extends StatelessWidget {
     if (site == null) {
       return _buildMissingSite(context);
     }
+    var (tileColor, shape) = pickedLook(context, picked);
     return ListTile(
+      tileColor: tileColor,
+      shape: shape,
       contentPadding: AppStyle.edgeInsetsL16.copyWith(right: 4),
       leading: NetImage(
         item.face,
@@ -348,9 +370,12 @@ class FollowUserItem extends StatelessWidget {
   /// 平台已删除（如卸载了的直播源）：灰色显示，不能打开，仍可取消关注
   Widget _buildMissingSite(BuildContext context) {
     var text = Sites.missingSiteText(item.siteId);
+    var (tileColor, shape) = pickedLook(context, picked);
     return Opacity(
       opacity: 0.5,
       child: ListTile(
+        tileColor: tileColor,
+        shape: shape,
         contentPadding: AppStyle.edgeInsetsL16.copyWith(right: 4),
         leading: NetImage(
           item.face,

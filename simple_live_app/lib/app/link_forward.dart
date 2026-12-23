@@ -65,12 +65,18 @@ class LinkForwardInfo {
 /// - 口令随机生成（[WindowToken]），和端口、进程号一起写在应用数据目录的
 ///   [LinkForwardInfo.fileName] 里，放在请求头 [WindowServer.tokenHeader]，按固定时间比较；
 /// - 浏览器发来的请求（带 Origin）一律不收；
-/// - 只有 `POST /open`，内容是 `{"text": 链接或分享文字}`，收下后交给 [onOpen]。
+/// - 只有 `POST /open`，内容是 `{"text": 链接或分享文字}`，收下后交给 [onOpen]；
+///   和 `POST /show`（没带链接又打开了一次程序），交给 [onShow]，回复里的 shown
+///   说窗口原来是不是藏着（一键静音）、这时显示出来了。
 class LinkForwardServer {
-  LinkForwardServer(this.onOpen, {this.maxBody = 32 * 1024, int? processId})
+  LinkForwardServer(this.onOpen,
+      {this.onShow, this.maxBody = 32 * 1024, int? processId})
       : processId = processId ?? pid;
 
   final void Function(String text) onOpen;
+
+  /// 窗口被一键静音藏起来时显示出来，返回 true；没藏着时返回 false
+  final bool Function()? onShow;
   final int maxBody;
 
   /// 写进文件、回复里带着的进程号（默认是这个进程的）
@@ -140,6 +146,12 @@ class LinkForwardServer {
           !WindowToken.equals(given!, token)) {
         return await _reply(response, HttpStatus.unauthorized);
       }
+      if (request.method == "POST" && request.uri.path == "/show") {
+        await request.drain<void>();
+        var shown = onShow?.call() ?? false;
+        return await _reply(response, HttpStatus.ok,
+            {"ok": true, "pid": processId, "shown": shown});
+      }
       if (request.method != "POST" || request.uri.path != "/open") {
         return await _reply(response, HttpStatus.notFound);
       }
@@ -188,7 +200,7 @@ class LinkForwardServer {
   }
 }
 
-/// 新启动的进程这边：把链接交给开着的主窗口
+/// 新启动的进程这边：把链接交给开着的主窗口，或者让它显示一键静音藏起来的窗口
 class LinkForwardClient {
   LinkForwardClient._();
 
@@ -200,30 +212,56 @@ class LinkForwardClient {
     String text, {
     void Function(int pid)? beforeSend,
     Duration timeout = const Duration(seconds: 3),
+  }) async =>
+      await _send(dir, "/open", {"text": text},
+          beforeSend: beforeSend, timeout: timeout) !=
+      null;
+
+  /// 没带链接又打开了一次程序：主窗口的窗口被一键静音藏起来时，让它都显示出来。
+  /// 显示了返回 true（这个进程退出）；没有主窗口、窗口没藏着、回复不对时返回 false（照常启动）
+  static Future<bool> show(
+    String dir, {
+    void Function(int pid)? beforeSend,
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    var reply = await _send(dir, "/show", const <String, Object>{},
+        beforeSend: beforeSend, timeout: timeout);
+    return reply?["shown"] == true;
+  }
+
+  /// 发给主窗口。回复对得上时返回回复的内容，否则为 null
+  static Future<Map?> _send(
+    String dir,
+    String path,
+    Map<String, Object> body, {
+    void Function(int pid)? beforeSend,
+    required Duration timeout,
   }) async {
     var info = await LinkForwardInfo.read(dir);
     if (info == null) {
-      return false;
+      return null;
     }
     var client = HttpClient()..connectionTimeout = const Duration(seconds: 1);
     try {
       beforeSend?.call(info.pid);
       var request = await client
-          .post(InternetAddress.loopbackIPv4.address, info.port, "/open")
+          .post(InternetAddress.loopbackIPv4.address, info.port, path)
           .timeout(timeout);
       request.headers.set(WindowServer.tokenHeader, info.token);
       request.headers.contentType = ContentType.json;
-      request.add(utf8.encode(json.encode({"text": text})));
+      request.add(utf8.encode(json.encode(body)));
       var response = await request.close().timeout(timeout);
-      var body = await utf8.decodeStream(response).timeout(timeout);
-      if (response.statusCode != HttpStatus.ok || body.length > 1024) {
-        return false;
+      var text = await utf8.decodeStream(response).timeout(timeout);
+      if (response.statusCode != HttpStatus.ok || text.length > 1024) {
+        return null;
       }
-      var reply = json.decode(body);
+      var reply = json.decode(text);
       // 端口可能已经换给了别的程序：回复要对得上
-      return reply is Map && reply["ok"] == true && reply["pid"] == info.pid;
+      return reply is Map && reply["ok"] == true && reply["pid"] == info.pid
+          ? reply
+          : null;
     } catch (_) {
-      return false;
+      return null;
     } finally {
       client.close(force: true);
     }

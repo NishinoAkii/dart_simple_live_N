@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
+import 'package:simple_live_app/modules/live_room/chat_top_inset.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/room_notice.dart';
 
@@ -141,7 +142,9 @@ class RoomNoticeOverlay extends StatelessWidget {
     var portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
     var textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
     var state = controller.roomNotice;
+    // 主播信息和标签栏浮在聊天列表上时排在它们下面；[RoomNoticeState.inset] 从这里算起
     return Positioned.fill(
+      top: ChatTopInset.of(context),
       child: LayoutBuilder(
         builder: (context, box) => Obx(() {
           var settings = AppSettingsController.instance;

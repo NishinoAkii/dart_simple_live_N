@@ -20,8 +20,12 @@ enum ShortcutAction {
   volumeUp,
   volumeDown,
 
-  /// 放在最后：以前把 S 设给别的动作的，按键表里 S 还归那个动作（见 _dropDuplicates）
-  screenshot;
+  /// 放在原来几个动作的后面：以前把 S 设给别的动作的，按键表里 S 还归那个动作（见 _dropDuplicates）
+  screenshot,
+
+  /// 一键静音（所有窗口）。在整个 App 里都有效，不经直播间、回放页的快捷键处理，
+  /// 见 QuickMuteKeys。默认 Esc，别的动作不能用 Esc
+  quickMute;
 
   String get label => switch (this) {
         ShortcutAction.fullscreen => "全屏".t,
@@ -33,11 +37,28 @@ enum ShortcutAction {
         ShortcutAction.volumeUp => "音量加".t,
         ShortcutAction.volumeDown => "音量减".t,
         ShortcutAction.screenshot => "截图".t,
+        ShortcutAction.quickMute => "一键静音".t,
       };
 
   /// 按住不放时连续触发（只有音量）；别的按住只算一次
   bool get repeats =>
       this == ShortcutAction.volumeUp || this == ShortcutAction.volumeDown;
+}
+
+/// 按下一键静音的键时做什么
+enum QuickMuteMode {
+  /// 所有窗口静音，再按一次取消
+  mute,
+
+  /// 静音，并把所有窗口藏起来（任务栏上也没有）。只有 Windows
+  hide,
+
+  /// 不用一键静音
+  off;
+
+  /// 存着的名字；没存过、认不出时是静音
+  static QuickMuteMode parse(String? name) =>
+      values.firstWhere((e) => e.name == name, orElse: () => mute);
 }
 
 /// 按键表的规则：默认值、存取、冲突、不能用的键、显示的名字，以及 Windows 虚拟键码
@@ -52,6 +73,7 @@ class ShortcutKeys {
     ShortcutAction.volumeUp: LogicalKeyboardKey.arrowUp,
     ShortcutAction.volumeDown: LogicalKeyboardKey.arrowDown,
     ShortcutAction.screenshot: LogicalKeyboardKey.keyS,
+    ShortcutAction.quickMute: LogicalKeyboardKey.escape,
   };
 
   static Map<ShortcutAction, LogicalKeyboardKey?> get defaultMap =>
@@ -77,12 +99,19 @@ class ShortcutKeys {
     LogicalKeyboardKey.fnLock,
   };
 
-  /// 不能设成快捷键的键，返回原因；能用时为 null
-  static String? reservedReason(LogicalKeyboardKey key) {
+  /// 不能设成 [action] 的快捷键的键，返回原因；能用时为 null。
+  /// Esc 只能给一键静音（全屏时 Esc 照旧退出全屏）
+  static String? reservedReason(LogicalKeyboardKey key,
+      [ShortcutAction? action]) {
     if (_modifiers.contains(key)) {
       return "Shift、Ctrl、Alt 这类键不能单独使用".t;
     }
-    if (key == LogicalKeyboardKey.escape) {
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      return "← 和 → 用于回放页快进、快退和直播间切换标签".t;
+    }
+    if (key == LogicalKeyboardKey.escape &&
+        action != ShortcutAction.quickMute) {
       return "Esc 用于退出全屏".t;
     }
     if (key == LogicalKeyboardKey.tab) {
@@ -113,7 +142,7 @@ class ShortcutKeys {
         }
         var key = LogicalKeyboardKey(value);
         // 存着的键后来变成不能用了（或者数据坏了）：退回默认
-        if (reservedReason(key) == null) {
+        if (reservedReason(key, action) == null) {
           map[action] = key;
         }
       }
@@ -170,10 +199,12 @@ class ShortcutKeys {
     return result;
   }
 
+  /// [key] 是直播间、回放页的哪个动作。一键静音不算：它在整个 App 里处理（QuickMuteKeys），
+  /// Esc 还要留给对话框和全屏
   static ShortcutAction? actionOf(
       Map<ShortcutAction, LogicalKeyboardKey?> map, LogicalKeyboardKey key) {
     for (var action in ShortcutAction.values) {
-      if (map[action] == key) {
+      if (action != ShortcutAction.quickMute && map[action] == key) {
         return action;
       }
     }
@@ -187,6 +218,8 @@ class ShortcutKeys {
     if (key == LogicalKeyboardKey.arrowDown) return "↓";
     if (key == LogicalKeyboardKey.arrowLeft) return "←";
     if (key == LogicalKeyboardKey.arrowRight) return "→";
+    // 一键静音的默认键：和键帽上印的一样
+    if (key == LogicalKeyboardKey.escape) return "Esc";
     var text = key.keyLabel;
     if (text.trim().isEmpty) {
       return "0x${key.keyId.toRadixString(16)}";
@@ -218,7 +251,15 @@ class ShortcutTarget {
   /// 执行，返回是否处理了这个键；[repeat] 为按住不放时的连续触发
   final bool Function(ShortcutAction action, bool repeat) perform;
 
-  ShortcutTarget({required this.isActive, required this.perform});
+  /// 在设好的快捷键之前先看一下的键（直播间侧栏的方向键操作），处理了返回 true。
+  /// 这时这个键不再当作快捷键
+  final bool Function(LogicalKeyboardKey key, bool repeat)? navigate;
+
+  ShortcutTarget({
+    required this.isActive,
+    required this.perform,
+    this.navigate,
+  });
 }
 
 /// 快捷键：设置、匹配按键，以及 Windows 上在直播间里临时断开输入法
@@ -235,7 +276,10 @@ class DesktopShortcuts {
   /// 按键表，见 [ShortcutKeys.encode]
   static const String kBindings = "ShortcutBindings";
 
-  static const List<String> storageKeys = [kEnabled, kBindings];
+  /// 一键静音的方式（[QuickMuteMode] 的名字，1.28.5）
+  static const String kQuickMuteMode = "QuickMuteMode";
+
+  static const List<String> storageKeys = [kEnabled, kBindings, kQuickMuteMode];
 
   static const MethodChannel channel =
       MethodChannel("simple_live/desktop_shortcuts");
@@ -243,6 +287,23 @@ class DesktopShortcuts {
   final enabled = true.obs;
   final bindings =
       Rx<Map<ShortcutAction, LogicalKeyboardKey?>>(ShortcutKeys.defaultMap);
+  final quickMuteMode = QuickMuteMode.mute.obs;
+
+  /// 测试里当作 Windows（或别的系统）
+  @visibleForTesting
+  static bool? debugCanHide;
+
+  /// 一键静音能不能把窗口藏起来：藏窗口、全局热键只在 Windows 上做了
+  static bool get canHide => debugCanHide ?? Platform.isWindows;
+
+  /// 实际用的一键静音方式：不能藏窗口的系统上，“静音并最小化”当作静音
+  QuickMuteMode get quickMuteNow {
+    var mode = quickMuteMode.value;
+    return mode == QuickMuteMode.hide && !canHide ? QuickMuteMode.mute : mode;
+  }
+
+  /// Windows：一键静音藏起窗口以后，按了全局热键（见 [registerHotKey]）
+  void Function()? onHotKey;
 
   final List<ShortcutTarget> _targets = [];
 
@@ -262,7 +323,7 @@ class DesktopShortcuts {
     load();
     if (Platform.isWindows) {
       _native = true;
-      channel.setMethodCallHandler(_onNativeCall);
+      channel.setMethodCallHandler(onNativeCall);
       FocusManager.instance.addListener(sync);
     }
   }
@@ -272,12 +333,41 @@ class DesktopShortcuts {
     if (s == null) return;
     enabled.value = s.getValue<bool>(kEnabled, true);
     bindings.value = ShortcutKeys.decode(s.getValue<String>(kBindings, ""));
+    quickMuteMode.value =
+        QuickMuteMode.parse(s.getValue<String>(kQuickMuteMode, ""));
   }
 
   void setEnabled(bool value) {
     enabled.value = value;
     _storage?.setValue<bool>(kEnabled, value);
     sync();
+  }
+
+  void setQuickMuteMode(QuickMuteMode mode) {
+    quickMuteMode.value = mode;
+    _storage?.setValue<String>(kQuickMuteMode, mode.name);
+  }
+
+  /// Windows：注册全局热键（[vk] 是虚拟键码），窗口藏起来、别的程序在前面时也能收到。
+  /// 注册上了返回 true；这时别的程序收不到这个键
+  Future<bool> registerHotKey(int vk) async {
+    if (!_native) return false;
+    try {
+      return await channel.invokeMethod<bool>("registerHotKey", {"vk": vk}) ??
+          false;
+    } catch (e) {
+      Log.logPrint(e);
+      return false;
+    }
+  }
+
+  Future<void> unregisterHotKey() async {
+    if (!_native) return;
+    try {
+      await channel.invokeMethod("unregisterHotKey");
+    } catch (e) {
+      Log.logPrint(e);
+    }
   }
 
   void setKey(ShortcutAction action, LogicalKeyboardKey? key) {
@@ -300,15 +390,20 @@ class DesktopShortcuts {
             context.findAncestorWidgetOfExactType<EditableText>() != null);
   }
 
-  /// 按键事件对应的动作。没开快捷键、松开按键、在打字、按着 Ctrl/Alt/Win 时为 null
-  ShortcutAction? actionFor(KeyEvent event) {
+  /// 这个按键事件该不该交给页面：没开快捷键、松开按键、在打字、按着 Ctrl/Alt/Win 时不交
+  bool _accepts(KeyEvent event) {
     if (!enabled.value || event is KeyUpEvent || typingText()) {
-      return null;
+      return false;
     }
     var keyboard = HardwareKeyboard.instance;
-    if (keyboard.isControlPressed ||
-        keyboard.isAltPressed ||
-        keyboard.isMetaPressed) {
+    return !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed;
+  }
+
+  /// 按键事件对应的动作。没开快捷键、松开按键、在打字、按着 Ctrl/Alt/Win 时为 null
+  ShortcutAction? actionFor(KeyEvent event) {
+    if (!_accepts(event)) {
       return null;
     }
     return ShortcutKeys.actionOf(bindings.value, event.logicalKey);
@@ -316,6 +411,12 @@ class DesktopShortcuts {
 
   /// 页面的 onKeyEvent 调用
   KeyEventResult handle(KeyEvent event, ShortcutTarget target) {
+    var navigate = target.navigate;
+    if (navigate != null &&
+        _accepts(event) &&
+        navigate(event.logicalKey, event is KeyRepeatEvent)) {
+      return KeyEventResult.handled;
+    }
     var action = actionFor(event);
     if (action == null) {
       return KeyEventResult.ignored;
@@ -366,7 +467,10 @@ class DesktopShortcuts {
     var capture = enabled.value && activeTarget != null && !typingText();
     var keys = <int>[];
     if (capture) {
-      for (var key in bindings.value.values) {
+      for (var e in bindings.value.entries) {
+        // 一键静音的键不截：交给 Flutter，Esc 照旧能关对话框、退出全屏
+        if (e.key == ShortcutAction.quickMute) continue;
+        var key = e.value;
         var vk = key == null ? null : ShortcutKeys.windowsVirtualKey(key);
         if (vk != null) keys.add(vk);
       }
@@ -387,7 +491,13 @@ class DesktopShortcuts {
     });
   }
 
-  Future<dynamic> _onNativeCall(MethodCall call) async {
+  /// 原生端截下的键（keyDown）、一键静音的全局热键（hotKey）
+  @visibleForTesting
+  Future<dynamic> onNativeCall(MethodCall call) async {
+    if (call.method == "hotKey") {
+      onHotKey?.call();
+      return null;
+    }
     if (call.method != "keyDown") return null;
     var args = call.arguments;
     if (args is! Map) return null;
@@ -401,6 +511,8 @@ class DesktopShortcuts {
       sync();
       return null;
     }
+    // ↑↓、空格设成了音量、暂停时由这里截下：在直播间侧栏的“关注”页里先当方向键用
+    if (target.navigate?.call(key, repeat) ?? false) return null;
     var action = ShortcutKeys.actionOf(bindings.value, key);
     if (action == null || (repeat && !action.repeats)) return null;
     target.perform(action, repeat);
@@ -413,8 +525,16 @@ class DesktopShortcuts {
 /// 包一层 FocusScope：输入框失去焦点后，焦点落在这里，按键还能传到这一层
 class ShortcutArea extends StatefulWidget {
   final bool Function(ShortcutAction action, bool repeat) onAction;
+
+  /// 见 [ShortcutTarget.navigate]
+  final bool Function(LogicalKeyboardKey key, bool repeat)? onNavigate;
   final Widget child;
-  const ShortcutArea({required this.onAction, required this.child, super.key});
+  const ShortcutArea({
+    required this.onAction,
+    required this.child,
+    this.onNavigate,
+    super.key,
+  });
 
   @override
   State<ShortcutArea> createState() => _ShortcutAreaState();
@@ -424,6 +544,7 @@ class _ShortcutAreaState extends State<ShortcutArea> {
   late final ShortcutTarget _target = ShortcutTarget(
     isActive: () => mounted && (_route?.isCurrent ?? true),
     perform: (action, repeat) => widget.onAction(action, repeat),
+    navigate: (key, repeat) => widget.onNavigate?.call(key, repeat) ?? false,
   );
   ModalRoute<Object?>? _route;
 

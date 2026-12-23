@@ -26,9 +26,26 @@ class _Peer {
   /// 还没送到的“播放时使用登录账号”的开关
   bool? playLogin;
 
-  /// 取出要送的指令（minimize、restore，pin、unpin，playlogin、noplaylogin），
-  /// 没有时为 null
+  /// 还没送到的一键静音的开关
+  bool? quickMute;
+
+  /// 还没送到的一键静音藏起、显示所有窗口
+  bool? hidden;
+
+  /// 取出要送的指令（quickmute、quickunmute，hideall、showall，minimize、restore，
+  /// pin、unpin，playlogin、noplaylogin），没有时为 null
   String? take() {
+    // 一键静音先送：声音要马上停
+    var quickMute = this.quickMute;
+    if (quickMute != null) {
+      this.quickMute = null;
+      return quickMute ? "quickmute" : "quickunmute";
+    }
+    var hidden = this.hidden;
+    if (hidden != null) {
+      this.hidden = null;
+      return hidden ? "hideall" : "showall";
+    }
     var minimized = this.minimized;
     if (minimized != null) {
       this.minimized = null;
@@ -54,12 +71,15 @@ class _Peer {
 /// - 每个副窗口一个口令（[WindowToken]），放在请求头 [tokenHeader] 里，
 ///   按固定时间比较，副窗口关了口令就作废；
 /// - 浏览器发来的请求（带 Origin）一律不收；
-/// - 只有四个地址：`GET /ping` 看主窗口在不在，`POST /op` 交一条改动
+/// - 只有五个地址：`GET /ping` 看主窗口在不在，`POST /op` 交一条改动
 ///   （只收 [WindowChange] 列出的几种，内容不对回 400），
 ///   `POST /state` 报告这个窗口在看的直播间和位置（[WindowReport]，交给 [onReport]），
+///   `POST /quickmute` 这个窗口里按了一键静音（交给 [onQuickMute]），
 ///   `GET /wait` 等主窗口的指令（要它关掉时回 close，主窗口置顶变了时回 pin 或 unpin，
 ///   主窗口最小化、又出来了时回 minimize 或 restore，
-///   “播放时使用登录账号”开、关时回 playlogin 或 noplaylogin，没事时过一会儿回 none）
+///   “播放时使用登录账号”开、关时回 playlogin 或 noplaylogin，
+///   一键静音开、关时回 quickmute 或 quickunmute，一键静音藏起、显示所有窗口时回
+///   hideall 或 showall，没事时过一会儿回 none）
 class WindowServer {
   WindowServer(
     this.sink, {
@@ -87,6 +107,12 @@ class WindowServer {
   /// 副窗口报告了在看的直播间、位置；[token] 是哪个副窗口的口令
   void Function(String token, WindowReport report)? onReport;
 
+  /// 副窗口里按了一键静音：主窗口按自己的设置开、关，再告诉所有窗口
+  void Function()? onQuickMute;
+
+  /// 一键静音现在开着没有：新开的副窗口一连上就静音
+  bool Function()? quickMuteNow;
+
   HttpServer? _server;
   final List<_Peer> _peers = [];
   Future<void> _tail = Future.value();
@@ -109,7 +135,11 @@ class WindowServer {
   /// 给一个新的副窗口发口令
   String addPeer() {
     var token = WindowToken.generate();
-    _peers.add(_Peer(token));
+    var peer = _Peer(token);
+    if (quickMuteNow?.call() ?? false) {
+      peer.quickMute = true;
+    }
+    _peers.add(peer);
     return token;
   }
 
@@ -143,6 +173,22 @@ class WindowServer {
   void setPlayLogin(bool value) {
     for (var peer in _peers) {
       peer.playLogin = value;
+      _deliver(peer);
+    }
+  }
+
+  /// 一键静音开、关了：所有副窗口跟着（没来得及取的只留最后一次）
+  void setQuickMute(bool value) {
+    for (var peer in _peers) {
+      peer.quickMute = value;
+      _deliver(peer);
+    }
+  }
+
+  /// 一键静音藏起、显示了所有窗口：所有副窗口跟着
+  void setHidden(bool value) {
+    for (var peer in _peers) {
+      peer.hidden = value;
       _deliver(peer);
     }
   }
@@ -228,6 +274,9 @@ class WindowServer {
       if (request.method == "POST" && path == "/state") {
         return await _state(peer, request, response);
       }
+      if (request.method == "POST" && path == "/quickmute") {
+        return await _quickMute(request, response);
+      }
       await _reply(response, HttpStatus.notFound);
     } catch (_) {
       try {
@@ -293,6 +342,18 @@ class WindowServer {
       return _reply(response, HttpStatus.badRequest);
     }
     onReport?.call(peer.token, report);
+    await _reply(response, HttpStatus.ok, {"ok": true});
+  }
+
+  Future<void> _quickMute(HttpRequest request, HttpResponse response) async {
+    if (await _readBody(request, maxReport) == null) {
+      return _reply(response, HttpStatus.requestEntityTooLarge);
+    }
+    var handle = onQuickMute;
+    if (handle == null) {
+      return _reply(response, HttpStatus.notFound);
+    }
+    handle();
     await _reply(response, HttpStatus.ok, {"ok": true});
   }
 

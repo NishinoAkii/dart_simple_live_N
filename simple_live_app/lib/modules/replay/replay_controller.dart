@@ -17,6 +17,7 @@ import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/player_drag_adjust.dart';
 import 'package:simple_live_app/app/player_mute.dart';
+import 'package:simple_live_app/app/quick_mute.dart';
 import 'package:simple_live_app/app/volume_boost.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
@@ -813,9 +814,10 @@ class ReplayController extends GetxController {
     player.setRate(value);
   }
 
-  /// 音量 0 到音量增强的上限，与直播间共用设置
+  /// 音量 0 到音量增强的上限，与直播间共用设置。手动调了音量：不再跟着一键静音
   void setVolume(double value) {
     var volume = VolumeBoost.clamp(value);
+    QuickMute.instance.leave(player);
     player.setVolume(volume);
     AppSettingsController.instance.setPlayerVolume(volume);
   }

@@ -122,6 +122,24 @@ class MainWindowLink {
     }
   }
 
+  /// 这个窗口里按了一键静音：交给主窗口，由它告诉所有窗口。主窗口收下时返回 true；
+  /// 连不上时算主窗口不在了，返回 false（这个窗口自己处理）
+  Future<bool> quickMute() async {
+    if (!_online || _closed) {
+      return false;
+    }
+    try {
+      var status = await _post("/quickmute", const <String, Object>{});
+      if (status == HttpStatus.unauthorized) {
+        _goOffline();
+      }
+      return status == HttpStatus.ok;
+    } catch (_) {
+      _goOffline();
+      return false;
+    }
+  }
+
   /// 主窗口在不在
   Future<bool> ping() async {
     if (await _reachable()) {
@@ -156,6 +174,7 @@ class MainWindowLink {
   /// 一直等主窗口的指令：要这个窗口关掉时调用 [onClose]；主窗口的置顶变了时调用
   /// [onPin]（跟着置顶或取消）；主窗口最小化、又出来了时调用 [onMinimize]；
   /// 主窗口里改了“播放时使用登录账号”时调用 [onPlayLogin]；
+  /// 一键静音开、关时调用 [onQuickMute]，一键静音藏起、显示所有窗口时调用 [onHide]；
   /// 连不上时算主窗口不在了（电脑睡醒、主窗口卡住以后没回应的不算，接着等）。
   /// [playLoginNow] 是这个窗口现在的开关：和主窗口的不一样时（没收到通知）马上收到
   /// [onPlayLogin]
@@ -165,6 +184,8 @@ class MainWindowLink {
     void Function(bool minimized)? onMinimize,
     void Function(bool on)? onPlayLogin,
     bool Function()? playLoginNow,
+    void Function(bool on)? onQuickMute,
+    void Function(bool hidden)? onHide,
   }) async {
     while (_online && !_closed) {
       String? command;
@@ -207,6 +228,10 @@ class MainWindowLink {
         onMinimize?.call(command == "minimize");
       } else if (command == "playlogin" || command == "noplaylogin") {
         onPlayLogin?.call(command == "playlogin");
+      } else if (command == "quickmute" || command == "quickunmute") {
+        onQuickMute?.call(command == "quickmute");
+      } else if (command == "hideall" || command == "showall") {
+        onHide?.call(command == "hideall");
       }
     }
   }

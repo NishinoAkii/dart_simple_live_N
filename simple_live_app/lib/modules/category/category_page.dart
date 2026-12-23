@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/category/category_controller.dart';
 import 'package:simple_live_app/modules/category/category_list_view.dart';
+import 'package:simple_live_app/widgets/shown_in_tab.dart';
 import 'package:simple_live_app/widgets/site_logo.dart';
 
 class CategoryPage extends GetView<CategoryController> {
@@ -44,14 +45,17 @@ class CategoryPage extends GetView<CategoryController> {
       body: Obx(
         () => TabBarView(
           controller: controller.tabController,
-          children: controller.sites
-              .map(
-                (e) => CategoryListView(
-                  e.id,
-                  key: ValueKey(e.id),
-                ),
-              )
-              .toList(),
+          children: focusShownTab(
+            controller.sites
+                .map(
+                  (e) => CategoryListView(
+                    e.id,
+                    key: ValueKey(e.id),
+                  ),
+                )
+                .toList(),
+            controller: controller.tabController,
+          ),
         ),
       ),
     );

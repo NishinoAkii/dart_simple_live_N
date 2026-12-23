@@ -110,6 +110,15 @@ class LocalStorageService extends GetxService {
   /// 直播间显示榜单（默认开；键名沿用原来的“榜单页”）
   static const String kLiveRankTab = "LiveRankTab";
 
+  /// 全屏时顶部栏显示当前时间（1.28.5，默认开）
+  static const String kFullscreenClock = "FullscreenClock";
+
+  /// 手机、平板不全屏时底栏显示小窗键（1.28.5，默认开）
+  static const String kBottomBarPip = "BottomBarPip";
+
+  /// 竖屏时主播信息和标签栏半透明、浮在聊天列表上（1.28.5，默认开）
+  static const String kChatHeaderTranslucent = "ChatHeaderTranslucent";
+
   /// 硬件解码
   static const String kHardwareDecode = "HardwareDecode";
 

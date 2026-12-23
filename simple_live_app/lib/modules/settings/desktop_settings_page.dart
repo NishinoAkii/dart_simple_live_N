@@ -68,7 +68,7 @@ class ShortcutSettingsSection extends StatelessWidget {
                 SettingsSwitch(
                   value: shortcuts.enabled.value,
                   title: "启用快捷键".t,
-                  subtitle: "在直播间使用，在输入框里打字时不生效".t,
+                  subtitle: "在直播间和回放页使用，在输入框里打字时不生效".t,
                   onChanged: shortcuts.setEnabled,
                 ),
                 for (var action in ShortcutAction.values) ...[
@@ -78,6 +78,24 @@ class ShortcutSettingsSection extends StatelessWidget {
                     keyName: shortcuts.bindings.value[action],
                   ),
                 ],
+                // 一键静音放在最后一行，方式紧跟在它下面
+                AppStyle.divider,
+                SettingsMenu<QuickMuteMode>(
+                  title: "一键静音方式".t,
+                  subtitle: DesktopShortcuts.canHide
+                      ? "在所有页面生效，再按一次取消静音。最小化时所有窗口从任务栏隐藏，10 秒内再按一次恢复，之后重新打开程序即可恢复。"
+                          .t
+                      : "在所有页面生效，再按一次取消静音。".t,
+                  value: shortcuts.quickMuteNow,
+                  valueMap: {
+                    QuickMuteMode.mute: "静音".t,
+                    if (DesktopShortcuts.canHide)
+                      QuickMuteMode.hide: "静音并最小化".t,
+                    // 英文里“关闭”是 Close，这里要的是 Off
+                    QuickMuteMode.off: "关闭##mode".t,
+                  },
+                  onChanged: shortcuts.setQuickMuteMode,
+                ),
                 AppStyle.divider,
                 SettingsAction(
                   title: "恢复默认按键".t,
@@ -85,6 +103,14 @@ class ShortcutSettingsSection extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+        Padding(
+          padding: AppStyle.edgeInsetsA12.copyWith(top: 8),
+          child: Text(
+            "← 和 → 在回放页快进、快退，在直播间切换侧栏的标签；全屏时 Esc 退出全屏。这几个键不能更改。不在全屏时，Esc 默认用于一键静音。侧栏显示“关注”时，↑ ↓ 选择直播间，Enter 切换过去，空格弹出菜单。"
+                .t,
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
         ),
       ],
@@ -225,8 +251,11 @@ class _ShortcutKeyDialogState extends State<ShortcutKeyDialog> {
   Widget build(BuildContext context) {
     var pressed = _pressed;
     var current = widget.bindings[widget.action];
-    var reserved =
-        pressed == null ? null : ShortcutKeys.reservedReason(pressed);
+    var reserved = pressed == null
+        ? null
+        : ShortcutKeys.reservedReason(pressed, widget.action);
+    // 默认键可能不能直接按出来（一键静音的 Esc 会关掉对话框），给一个按钮
+    var def = ShortcutKeys.defaults[widget.action];
     var conflict = pressed == null || reserved != null
         ? null
         : ShortcutKeys.conflict(widget.bindings, widget.action, pressed);
@@ -276,6 +305,19 @@ class _ShortcutKeyDialogState extends State<ShortcutKeyDialog> {
                 ),
               ],
               // 放在内容里：底部只留两个按钮，矮窗口里也放得下
+              if (def != null && def != current && def != pressed) ...[
+                AppStyle.vGap8,
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _pressed = def),
+                    icon: const Icon(Icons.restart_alt, size: 18),
+                    label: Text(
+                      "恢复默认（{key}）".tf({"key": ShortcutKeys.label(def)}),
+                    ),
+                  ),
+                ),
+              ],
               if (current != null) ...[
                 AppStyle.vGap8,
                 Align(

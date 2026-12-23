@@ -26,6 +26,7 @@ simple_live_N 是 [Simple Live](https://github.com/xiaoyaocz/dart_simple_live)�
 - 多设备同步：关注、观看记录、设置和直播源订阅通过 WebDAV 或局域网同步，不同时区的设备之间按本机时区换算时间。
 - 画中画弹幕：Android 和 iOS 的画中画小窗中也可显示弹幕，弹幕样式可单独设置。
 - Windows 多窗口：最多同时打开 6 个直播间，视频由 Direct3D 11 直接渲染，CPU 占用更低。
+- 键盘操作：电脑上可用方向键选择项目，Enter 打开，空格弹出菜单，在直播间中还可切换侧栏标签和关注的直播间。按 Esc 可一键静音，在 Windows 上也可设为静音并隐藏所有窗口。
 - 多语言界面：内置简体中文、繁体中文和英文，日语、西班牙语等[翻译](https://github.com/NishinoAkii/dart_simple_live_N-sources)可在 App 内下载。
 
 此外新增了 Twitch、Kick、YouTube 等平台和 Linux 版本，各版本的更新内容见 [Releases](https://github.com/NishinoAkii/dart_simple_live_N/releases)。

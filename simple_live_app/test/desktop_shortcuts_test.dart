@@ -89,12 +89,14 @@ void main() {
       expect(map[ShortcutAction.fullscreen], LogicalKeyboardKey.keyF);
     });
 
-    test("不能用的键：Shift/Ctrl/Alt/Win、Esc、Tab；别的都能用", () {
+    test("不能用的键：Shift/Ctrl/Alt/Win、回放的 ←/→、Esc、Tab；别的都能用", () {
       for (var key in [
         LogicalKeyboardKey.shiftLeft,
         LogicalKeyboardKey.controlRight,
         LogicalKeyboardKey.altLeft,
         LogicalKeyboardKey.metaLeft,
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight,
         LogicalKeyboardKey.escape,
         LogicalKeyboardKey.tab,
       ]) {
@@ -107,7 +109,6 @@ void main() {
         LogicalKeyboardKey.enter,
         LogicalKeyboardKey.numpad5,
         LogicalKeyboardKey.arrowUp,
-        LogicalKeyboardKey.arrowLeft,
       ]) {
         expect(ShortcutKeys.reservedReason(key), isNull, reason: "$key");
       }

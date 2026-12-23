@@ -117,6 +117,10 @@ class SyncCompat {
     LocalStorageService.kChatNewestAtBottom,
     // 直播间的榜单页
     LocalStorageService.kLiveRankTab,
+    // 全屏时显示时间、底栏小窗键、竖屏时主播信息和标签栏半透明（1.28.5）
+    LocalStorageService.kFullscreenClock,
+    LocalStorageService.kBottomBarPip,
+    LocalStorageService.kChatHeaderTranslucent,
     LocalStorageService.kEmoteSizeSeparate,
     LocalStorageService.kEmoteScale,
     // 播放器视频信息浮层

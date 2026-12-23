@@ -173,4 +173,16 @@ void main() {
       ),
     );
   });
+
+  testWidgets("改键对话框：一键静音改过键时的恢复默认", (tester) async {
+    await check(
+      tester,
+      "改键对话框：恢复默认",
+      () => ShortcutKeyDialog(
+        action: ShortcutAction.quickMute,
+        bindings: ShortcutKeys.assign(ShortcutKeys.defaultMap,
+            ShortcutAction.quickMute, LogicalKeyboardKey.keyQ),
+      ),
+    );
+  });
 }

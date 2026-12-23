@@ -1,7 +1,7 @@
 name: simple_live_tv_app
 description: A new Flutter project.
 publish_to: "none"
-version: 1.28.4+12807
+version: 1.28.6+12817
 
 environment:
   sdk: ">=3.1.2 <4.0.0"

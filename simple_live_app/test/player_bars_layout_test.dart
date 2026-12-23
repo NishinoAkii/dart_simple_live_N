@@ -9,6 +9,7 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/live_room_playback.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
+import 'package:simple_live_app/modules/live_room/player/top_bar_clock.dart';
 import 'package:simple_live_app/modules/live_room/player/window_full_frame.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -191,5 +192,47 @@ void main() {
     expect(find.byType(WindowFullCaption), findsNothing);
     expect(top, 0);
     room.hideControls();
+  });
+
+  testWidgets("全屏顶部栏的时间：全屏时有；电脑窗口全屏、小窗时没有（任务栏还在）", (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Obx(() => buildFullTopBar(room, EdgeInsets.zero)),
+      ),
+    ));
+    expect(find.byType(TopBarClock), findsOneWidget);
+    room.windowFullState.value = true;
+    await tester.pump();
+    expect(find.byType(TopBarClock), findsNothing);
+    room.windowFullState.value = false;
+    room.smallWindowState.value = true;
+    await tester.pump();
+    expect(find.byType(TopBarClock), findsNothing);
+    room.smallWindowState.value = false;
+    await tester.pump();
+    expect(find.byType(TopBarClock), findsOneWidget);
+    // 设置里关闭后不显示
+    AppSettingsController.instance.fullscreenClock.value = false;
+    await tester.pump();
+    expect(find.byType(TopBarClock), findsNothing);
+    AppSettingsController.instance.fullscreenClock.value = true;
+    await tester.pump();
+    expect(find.byType(TopBarClock), findsOneWidget);
+    // 按键放得下、时间放不下时不放时间，按键照常都在
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 380,
+            child: Obx(() => buildFullTopBar(room, EdgeInsets.zero)),
+          ),
+        ),
+      ),
+    ));
+    expect(find.byType(TopBarClock), findsNothing);
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+    // 时间每分钟走一次的计时器随部件一起停掉
+    await tester.pumpWidget(const SizedBox());
   });
 }

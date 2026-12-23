@@ -19,11 +19,13 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/desktop_page_transition.dart';
 import 'package:simple_live_app/app/desktop_shortcuts.dart';
 import 'package:simple_live_app/app/gpu_preference.dart';
+import 'package:simple_live_app/app/key_navigation.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/multi_window/multi_window.dart';
 import 'package:simple_live_app/app/multi_window/multi_window_widgets.dart';
 import 'package:simple_live_app/app/multi_window/window_layout.dart';
 import 'package:simple_live_app/app/player_lock.dart';
+import 'package:simple_live_app/app/quick_mute.dart';
 import 'package:simple_live_app/app/semantics_fix.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/app/utils/listen_fourth_button.dart';
@@ -253,6 +255,8 @@ Future initServices() async {
   // 电脑端：窗口放回上次的位置再显示，快捷键，显卡偏好
   await WindowMemory.instance.restoreOnStart();
   DesktopShortcuts.instance.init();
+  // 一键静音藏起窗口以后，Windows 上按全局热键显示出来
+  DesktopShortcuts.instance.onHotKey = () => QuickMute.instance.onHotKey();
   await GpuPreferenceSetting.instance.init();
   // 界面语言：要在别的服务生成文字之前定好
   await I18n.init(
@@ -472,8 +476,14 @@ class MyApp extends StatelessWidget {
                         }
                       }
                     },
-                    // 多开的副窗口：主窗口关了时顶上有提示
-                    child: MultiWindowFrame(child: child!),
+                    // 多开的副窗口：主窗口关了时顶上有提示。
+                    // 键盘操作：空格弹出长按菜单、移动焦点时画框；
+                    // 一键静音的键（在空格菜单之前收到）
+                    child: MultiWindowFrame(
+                      child: KeyNavigation(
+                        child: QuickMuteKeys(child: child!),
+                      ),
+                    ),
                   ),
                 ),
 

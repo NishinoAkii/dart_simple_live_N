@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/home/home_controller.dart';
 import 'package:simple_live_app/modules/home/home_list_view.dart';
+import 'package:simple_live_app/widgets/shown_in_tab.dart';
 import 'package:simple_live_app/widgets/site_logo.dart';
 
 class HomePage extends GetView<HomeController> {
@@ -50,14 +51,17 @@ class HomePage extends GetView<HomeController> {
       body: Obx(
         () => TabBarView(
           controller: controller.tabController,
-          children: controller.sites
-              .map(
-                (e) => HomeListView(
-                  e.id,
-                  key: ValueKey(e.id),
-                ),
-              )
-              .toList(),
+          children: focusShownTab(
+            controller.sites
+                .map(
+                  (e) => HomeListView(
+                    e.id,
+                    key: ValueKey(e.id),
+                  ),
+                )
+                .toList(),
+            controller: controller.tabController,
+          ),
         ),
       ),
     );

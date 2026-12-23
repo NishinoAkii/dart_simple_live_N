@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.28.6 (12817)
+
+### New
+
+- Keyboard control on desktop: the arrow keys move the selection, Enter opens it and Space opens its menu. In a live room, ← and → switch the side panel tabs, and ↑ and ↓ pick a room in the Follow tab.
+- Desktop quick mute, on Esc by default, silences every window; press it again to restore the sound. On Windows it can be set to Mute and minimize, which hides all windows from the taskbar; press again within 10 seconds or open the app again to bring them back. In fullscreen, Esc still exits fullscreen.
+
+### Improved
+
+- In portrait, the streamer info and tab bar are translucent and float over the chat list, so more chat fits.
+- Fullscreen now shows the current time on the right of the top bar.
+- Android: the player bar now has a picture-in-picture button, so you no longer need to go fullscreen first.
+- All three can be turned off in Room settings.
+
 ## 1.28.4 (12807)
 
 ### Fixed

@@ -13,6 +13,7 @@ import 'package:simple_live_app/app/link_forward.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/multi_window/multi_window.dart';
 import 'package:simple_live_app/app/open_link.dart';
+import 'package:simple_live_app/app/quick_mute.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
@@ -71,23 +72,26 @@ class OpenLinkService {
         : text;
   }
 
-  /// Windows：带着链接启动、主窗口已经开着时，把链接交给它，这个进程退出。
+  /// Windows：主窗口已经开着时，带着链接启动的把链接交给它；没带链接、窗口被一键静音
+  /// 藏起来时让它都显示出来。交给了主窗口的这个进程退出。
   /// 要在打开数据前调用；主窗口不在时照常启动，启动后打开链接
   static Future<void> forwardToRunningMain(List<String> args) async {
     if (!Platform.isWindows || MultiWindow.isSecondary) {
       return;
     }
     var text = launchText(args);
-    if (text == null) {
-      return;
-    }
     var dir = (await getApplicationSupportDirectory()).path;
-    var sent = await LinkForwardClient.forward(
-      dir,
-      text,
-      // 这个进程由点链接的程序启动，可以让出前台：主窗口收到后能到最前面
-      beforeSend: WindowsNative.allowForeground,
-    );
+    // 这个进程由点链接、双击图标的程序启动，可以让出前台：主窗口收到后能到最前面
+    var sent = text == null
+        ? await LinkForwardClient.show(
+            dir,
+            beforeSend: WindowsNative.allowForeground,
+          )
+        : await LinkForwardClient.forward(
+            dir,
+            text,
+            beforeSend: WindowsNative.allowForeground,
+          );
     if (!sent) {
       return;
     }
@@ -111,7 +115,10 @@ class OpenLinkService {
       queue.add(text);
     }
     try {
-      var server = LinkForwardServer(_onForwarded);
+      var server = LinkForwardServer(
+        _onForwarded,
+        onShow: () => QuickMute.instance.relaunched(),
+      );
       await server.start((await getApplicationSupportDirectory()).path);
       _server = server;
       // 关窗口后进程还要留一会儿（上传存档、关副窗口）：先停止收链接
@@ -149,8 +156,9 @@ class OpenLinkService {
     return true;
   }
 
-  /// 新启动的进程交来的：主窗口到最前面（最小化的还原）
+  /// 新启动的进程交来的：主窗口到最前面（最小化的还原）；一键静音藏起来的窗口都显示出来
   void _onForwarded(String text) {
+    QuickMute.instance.relaunched();
     unawaited(windowManager
         .show()
         .then((_) => windowManager.focus())

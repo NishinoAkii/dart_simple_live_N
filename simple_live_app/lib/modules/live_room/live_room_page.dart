@@ -19,6 +19,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/app/window_pin.dart';
 import 'package:simple_live_app/app/name_color.dart';
 import 'package:simple_live_app/modules/live_room/chat_face.dart';
+import 'package:simple_live_app/modules/live_room/chat_top_inset.dart';
 import 'package:simple_live_app/modules/live_room/live_chat_search.dart';
 import 'package:simple_live_app/modules/live_room/listen_card.dart';
 import 'package:simple_live_app/modules/live_room/listen_mode.dart';
@@ -38,7 +39,7 @@ import 'package:simple_live_app/modules/replay/replay_source.dart';
 import 'package:simple_live_app/modules/replay/replay_list.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/services/live_notify_service.dart';
-import 'package:simple_live_app/widgets/follow_actions_sheet.dart';
+import 'package:simple_live_app/modules/live_room/follow_key_list.dart';
 import 'package:simple_live_app/widgets/shown_in_tab.dart';
 import 'package:simple_live_app/widgets/adaptive_tab_bar.dart';
 import 'package:simple_live_app/widgets/compact_buttons.dart';
@@ -208,12 +209,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           aspectRatio: 16 / 9,
           child: buildMediaPlayer(),
         ),
-        Visibility(
-          visible: !typing,
-          child: buildUserProfile(context),
-        ),
-        // 手机竖屏时聊天区在播放器下面，截图选了侧栏时截它
-        buildMessageArea(showTabs: !typing, captureBox: true),
+        // 主播信息、标签栏和聊天区在播放器下面，前两行默认半透明浮在聊天列表上
+        Expanded(child: buildPhoneMessageArea(context, typing)),
         Visibility(
           visible: !typing,
           child: buildBottomActions(context),
@@ -428,10 +425,13 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  Widget buildUserProfile(BuildContext context) {
+  /// 主播信息。[translucent] 时底色半透明（手机竖屏时浮在聊天列表上）
+  Widget buildUserProfile(BuildContext context, {bool translucent = false}) {
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: translucent
+            ? floatingBandColor(context)
+            : Theme.of(context).cardColor,
         border: Border(
           top: BorderSide(
             color: Colors.grey.withAlpha(25),
@@ -587,6 +587,79 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
+  /// 浮在聊天列表上的主播信息、标签栏用的底色：半透明，看得到下面滚过的聊天，
+  /// 主播名、标签的字仍然清楚（再透明时两层字叠在一起看不清）
+  static Color floatingBandColor(BuildContext context) =>
+      Theme.of(context).cardColor.withAlpha(185);
+
+  /// 这个直播间有的标签页
+  List<LiveRoomTab> currentTabs() => liveRoomTabs(
+        superChat: controller.supportsSuperChat,
+        gifts: controller.supportsGifts,
+        replay: controller.supportsReplay,
+      );
+
+  /// 标签栏：平均分布占满整栏，侧栏很宽时靠左，太窄时横向滚动
+  Widget buildTabBar(List<LiveRoomTab> tabs) {
+    return AdaptiveTabBar(
+      tabs: [
+        for (var tab in tabs)
+          liveRoomTabLabel(
+            tab,
+            superChat: Obx(
+              () {
+                // 标题显示直播间里仍在显示的 SC 数量，随时间刷新
+                controller.scNow.value;
+                var active = controller.superChats
+                    .where(controller.isSuperChatActive)
+                    .length;
+                return Text(active > 0 ? "SC($active)" : "SC");
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 一个标签页的内容
+  Widget buildTabView(LiveRoomTab tab, List<LiveRoomTab> tabs) {
+    return switch (tab) {
+      LiveRoomTab.chat => LiveChatSearchView(
+        controller: controller,
+        chatList: buildChatList(),
+      ),
+      LiveRoomTab.superChat => buildSuperChats(),
+      LiveRoomTab.gifts => LiveGiftList(controller: controller),
+      LiveRoomTab.replay => LiveRoomReplayTab(
+          key: ValueKey("replay_${controller.site.id}_${controller.roomId}"),
+          site: controller.site,
+          roomId: controller.roomId,
+          beforeOpen: controller.pauseForReplay,
+        ),
+      LiveRoomTab.follow => buildFollowList(
+          tabIndex: tabs.indexOf(LiveRoomTab.follow),
+        ),
+      LiveRoomTab.settings => buildSettings(),
+    };
+  }
+
+  /// 换直播间时标签页从第几页开始：一般是“聊天”，在“关注”页按 Enter 换过来的还是“关注”
+  int tabStart(List<LiveRoomTab> tabs) =>
+      LiveRoomKeyState.of(controller).tabs.initialIndex(
+          LiveRoomTabKeys.roomKey(controller.site.id, controller.roomId), tabs);
+
+  /// 点在线人数时切到礼物页（看榜单），方向键 ←→ 切换标签页；不占地方。
+  /// [collapsible] 为宽屏可以收起的右侧栏
+  Widget buildTabJumper(List<LiveRoomTab> tabs, {bool collapsible = false}) =>
+      LiveRoomTabJumper(
+        tabs: tabs,
+        jumps: controller.tabJumps,
+        keys: LiveRoomKeyState.of(controller).tabs,
+        collapsible: collapsible,
+        child: const SizedBox.shrink(),
+      );
+
+  /// 平板、电脑横屏时右侧栏里的标签栏和标签页
   Widget buildMessageArea({bool showTabs = true, bool captureBox = false}) {
     // 切换直播间时整组标签页重建，避免沿用上一个直播间的内容
     return Expanded(
@@ -595,68 +668,22 @@ class LiveRoomPage extends GetView<LiveRoomController> {
         layer: CaptureLayer.sidePanel,
         child: Obx(
           () {
-            var tabs = liveRoomTabs(
-              superChat: controller.supportsSuperChat,
-              gifts: controller.supportsGifts,
-              replay: controller.supportsReplay,
-            );
+            var tabs = currentTabs();
             return DefaultTabController(
               key: ValueKey("tabs_${controller.site.id}_${controller.roomId}"),
               length: tabs.length,
+              initialIndex: tabStart(tabs),
               child: Column(
                 children: [
-                  // 点在线人数时切到礼物页（看榜单）；不占地方
-                  LiveRoomTabJumper(
-                    tabs: tabs,
-                    jumps: controller.tabJumps,
-                    child: const SizedBox.shrink(),
-                  ),
-                  // 平均分布占满整栏，侧栏很宽时靠左，太窄时横向滚动
+                  buildTabJumper(tabs, collapsible: true),
                   Visibility(
                     visible: showTabs,
-                    child: AdaptiveTabBar(
-                      tabs: [
-                        for (var tab in tabs)
-                          liveRoomTabLabel(
-                            tab,
-                            superChat: Obx(
-                              () {
-                                // 标题显示直播间里仍在显示的 SC 数量，随时间刷新
-                                controller.scNow.value;
-                                var active = controller.superChats
-                                    .where(controller.isSuperChatActive)
-                                    .length;
-                                return Text(active > 0 ? "SC($active)" : "SC");
-                              },
-                            ),
-                          ),
-                      ],
-                    ),
+                    child: buildTabBar(tabs),
                   ),
                   Expanded(
                     child: TabBarView(
                       children: [
-                        for (var tab in tabs)
-                          switch (tab) {
-                            LiveRoomTab.chat => LiveChatSearchView(
-                                controller: controller,
-                                chatList: buildChatList(),
-                              ),
-                            LiveRoomTab.superChat => buildSuperChats(),
-                            LiveRoomTab.gifts =>
-                              LiveGiftList(controller: controller),
-                            LiveRoomTab.replay => LiveRoomReplayTab(
-                                key: ValueKey(
-                                    "replay_${controller.site.id}_${controller.roomId}"),
-                                site: controller.site,
-                                roomId: controller.roomId,
-                                beforeOpen: controller.pauseForReplay,
-                              ),
-                            LiveRoomTab.follow => buildFollowList(
-                                tabIndex: tabs.indexOf(LiveRoomTab.follow),
-                              ),
-                            LiveRoomTab.settings => buildSettings(),
-                          },
+                        for (var tab in tabs) buildTabView(tab, tabs),
                       ],
                     ),
                   ),
@@ -669,12 +696,87 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
+  /// 手机竖屏（和竖着的窄窗口）播放器下面这一块：主播信息、标签栏、标签页。
+  ///
+  /// 主播信息和标签栏默认半透明，浮在聊天列表上，聊天从下面滚过；设置里关闭半透明时
+  /// 排在标签页上面。弹出键盘（[typing]）时这两行收起。截图选了侧栏时截这一整块
+  Widget buildPhoneMessageArea(BuildContext context, bool typing) {
+    // 切换直播间时整组标签页重建，避免沿用上一个直播间的内容
+    return Obx(() {
+      var tabs = currentTabs();
+      return DefaultTabController(
+        key: ValueKey("tabs_${controller.site.id}_${controller.roomId}"),
+        length: tabs.length,
+        initialIndex: tabStart(tabs),
+        child: CaptureLayerBox(
+          scope: controller.capture.scope,
+          layer: CaptureLayer.sidePanel,
+          child: PhoneChatArea(
+            translucent:
+                AppSettingsController.instance.chatHeaderTranslucent.value,
+            collapsed: typing,
+            header: (floats) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Visibility(
+                  visible: !typing,
+                  child: buildUserProfile(context, translucent: floats),
+                ),
+                Visibility(
+                  visible: !typing,
+                  // 点标签的水波纹画在这一层上（画在页面底下会被聊天列表盖住）
+                  child: Material(
+                    color: floats
+                        ? floatingBandColor(context)
+                        : Colors.transparent,
+                    child: buildTabBar(tabs),
+                  ),
+                ),
+              ],
+            ),
+            body: (top, floats) => Column(
+              children: [
+                buildTabJumper(tabs),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      for (var tab in tabs)
+                        // 浮着时只有聊天页伸到两行下面；其他页和平时一样整个让开。
+                        // 两种情况结构一样：切换时输入框不失去焦点
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: floats && tab == LiveRoomTab.chat ? 0 : top,
+                          ),
+                          child: ChatTopInset(
+                            top: floats && tab == LiveRoomTab.chat ? top : 0,
+                            child: buildTabView(tab, tabs),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
   Widget buildChatList() {
+    // 手机竖屏时主播信息和标签栏浮在列表上（[ChatTopInset]），其余为 0
+    return Builder(
+        builder: (context) => _buildChatList(ChatTopInset.of(context)));
+  }
+
+  Widget _buildChatList(double inset) {
     return Obx(() {
       // 最新的在下面（默认）或上面，聊天页右上角的箭头切换
       var atBottom = AppSettingsController.instance.chatNewestAtBottom.value;
       // 公告卡片浮在列表顶上，消息从它下面滚过；列表顶部留出它的高度，
-      // 消息少的时候（或最新在上时）不会被它挡住
+      // 消息少的时候（或最新在上时）不会被它挡住。主播信息和标签栏浮着时再往下让
+      // [inset]（卡片排在它们下面）
       var cardBottom = controller.roomNotice.inset.value;
       return Stack(
         children: [
@@ -695,9 +797,9 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             child: TailListView(
               controller: controller.chatList,
               newestFirst: !atBottom,
-              padding: cardBottom > 0
-                  ? AppStyle.edgeInsetsA12.copyWith(top: cardBottom + 8)
-                  : AppStyle.edgeInsetsA12,
+              padding: AppStyle.edgeInsetsA12.copyWith(
+                top: inset + (cardBottom > 0 ? cardBottom + 8 : 12),
+              ),
               itemBuilder: (_, i) {
                 var item = buildMessageItem(controller.chatLog[i].message);
                 // 行间距加在每条的上方，最上面那条不加（最新在上时是最新的一条）
@@ -722,7 +824,9 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               child: Positioned(
                 right: 12,
                 // 最新的在上面时按钮放在上面（右上角的按钮下方、公告卡片下方）
-                top: atBottom ? null : (cardBottom + 8 > 52 ? cardBottom + 8 : 52),
+                top: atBottom
+                    ? null
+                    : inset + (cardBottom + 8 > 52 ? cardBottom + 8 : 52),
                 bottom: atBottom ? 12 : null,
                 child: ElevatedButton.icon(
                   onPressed: () => controller.chatList.jumpToLatest(),
@@ -1105,51 +1209,49 @@ class LiveRoomPage extends GetView<LiveRoomController> {
   }
 
   Widget buildFollowList({required int tabIndex}) {
+    // 方向键 ↑↓ 选中的那个（见 LiveRoomShortcuts.navigate）
+    var pick = LiveRoomKeyState.of(controller).followPick;
     // 切到“关注”时刷新一次开播状态（看直播时定时刷新会推迟）
     return ShownInTab(
       index: tabIndex,
       onShown: controller.onFollowListShown,
       child: Obx(
-      () => Stack(
-        children: [
-          RefreshIndicator(
-            onRefresh: FollowService.instance.loadData,
-            child: ListView.builder(
-              itemCount: FollowService.instance.liveList.length,
-              itemBuilder: (_, i) {
-                var item = FollowService.instance.liveList[i];
-                return Obx(
+        () => Stack(
+          children: [
+            RefreshIndicator(
+              onRefresh: FollowService.instance.loadData,
+              child: FollowKeyList(
+                items: FollowService.instance.liveList.toList(),
+                pick: pick,
+                itemBuilder: (item) => Obx(
                   () => FollowUserItem(
                     item: item,
                     playing: controller.rxSite.value.id == item.siteId &&
                         controller.rxRoomId.value == item.roomId,
+                    picked: pick.value == item.id,
                     onTap: () {
                       controller.resetRoomOf(item.siteId, item.roomId);
                     },
                     onToggleNotify: () =>
                         LiveNotifyService.instance.toggleSubscription(item),
-                    onLongPress: () => showFollowActions(
-                      item,
-                      onUnfollow: () => controller.unfollowFromList(item),
-                    ),
+                    onLongPress: () => showLiveFollowActions(controller, item),
                   ),
-                );
-              },
-            ),
-          ),
-          if (Platform.isLinux || Platform.isWindows || Platform.isMacOS)
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: Obx(
-                () => DesktopRefreshButton(
-                  refreshing: FollowService.instance.updating.value,
-                  onPressed: FollowService.instance.loadData,
                 ),
               ),
             ),
-        ],
-      ),
+            if (Platform.isLinux || Platform.isWindows || Platform.isMacOS)
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: Obx(
+                  () => DesktopRefreshButton(
+                    refreshing: FollowService.instance.updating.value,
+                    onPressed: FollowService.instance.loadData,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

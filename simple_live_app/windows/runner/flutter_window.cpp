@@ -60,6 +60,13 @@ CaptureRequest ReadCaptureRequest(const flutter::EncodableValue* arguments) {
   return request;
 }
 
+#ifndef MOD_NOREPEAT
+#define MOD_NOREPEAT 0x4000
+#endif
+
+// Id of the quick-mute hot key; any value in 0x0000-0xBFFF works for an app.
+constexpr int kQuickMuteHotKeyId = 0x5153;
+
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -124,6 +131,26 @@ void FlutterWindow::SetUpShortcutChannel() {
 void FlutterWindow::OnShortcutCall(
     const flutter::MethodCall<flutter::EncodableValue>& call,
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  if (call.method_name() == "registerHotKey") {
+    // Arguments: {"vk": virtual-key code}. Answers whether it got registered.
+    std::optional<int64_t> vk;
+    const auto* arguments = call.arguments();
+    const auto* map =
+        arguments ? std::get_if<flutter::EncodableMap>(arguments) : nullptr;
+    if (map != nullptr) {
+      if (const auto* value = Field(*map, "vk")) {
+        vk = EncodableInt(*value);
+      }
+    }
+    result->Success(flutter::EncodableValue(
+        vk.has_value() && RegisterQuickMuteHotKey(static_cast<UINT>(*vk))));
+    return;
+  }
+  if (call.method_name() == "unregisterHotKey") {
+    UnregisterQuickMuteHotKey();
+    result->Success();
+    return;
+  }
   if (call.method_name() != "setCapture") {
     result->NotImplemented();
     return;
@@ -136,6 +163,29 @@ void FlutterWindow::OnShortcutCall(
     ResumeIme();
   }
   result->Success();
+}
+
+bool FlutterWindow::RegisterQuickMuteHotKey(UINT vk) {
+  UnregisterQuickMuteHotKey();
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr || vk == 0) {
+    return false;
+  }
+  // No modifiers: the key alone, system-wide, until unregistered. Fails when
+  // another program holds the same key.
+  quick_mute_hot_key_ =
+      ::RegisterHotKey(hwnd, kQuickMuteHotKeyId, MOD_NOREPEAT, vk) != FALSE;
+  return quick_mute_hot_key_;
+}
+
+void FlutterWindow::UnregisterQuickMuteHotKey() {
+  if (!quick_mute_hot_key_) {
+    return;
+  }
+  quick_mute_hot_key_ = false;
+  if (HWND hwnd = GetHandle()) {
+    ::UnregisterHotKey(hwnd, kQuickMuteHotKeyId);
+  }
 }
 
 void FlutterWindow::SuspendIme() {
@@ -216,6 +266,7 @@ void FlutterWindow::OnDestroy() {
   // A running recording is finished (the MP4 written out) while the engine
   // can still get the answer; bounded, so closing never hangs.
   capture_channel_.reset();
+  UnregisterQuickMuteHotKey();
   shortcut_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -231,6 +282,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == WM_ACTIVATE && LOWORD(wparam) == WA_INACTIVE) {
     // Key-ups released while another window is active never arrive here.
     swallowed_scan_codes_.clear();
+  }
+  if (message == WM_HOTKEY &&
+      wparam == static_cast<WPARAM>(kQuickMuteHotKeyId)) {
+    // The quick-mute key was pressed while the windows are hidden.
+    if (shortcut_channel_) {
+      shortcut_channel_->InvokeMethod(
+          "hotKey", std::make_unique<flutter::EncodableValue>());
+    }
+    return 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

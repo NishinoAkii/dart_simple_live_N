@@ -22,6 +22,7 @@ import 'package:simple_live_app/app/play_prefs.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/exit_guard.dart';
 import 'package:simple_live_app/app/log.dart';
+import 'package:simple_live_app/app/quick_mute.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/app/volume_boost.dart';
@@ -2777,11 +2778,11 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
             () => Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // 静音：不改音量，再点回到原来的音量
+                // 静音：不改音量，再点回到原来的音量（一键静音时也显示成静音）
                 IconButton(
-                  tooltip: muted.value ? "取消静音".t : "静音".t,
-                  onPressed: () => setMuted(!muted.value),
-                  icon: Icon(muted.value ? Icons.volume_off : Icons.volume_up),
+                  tooltip: shownMuted ? "取消静音".t : "静音".t,
+                  onPressed: toggleMuted,
+                  icon: Icon(shownMuted ? Icons.volume_off : Icons.volume_up),
                 ),
                 SizedBox(
                   width: 200,
@@ -2793,6 +2794,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
                     ),
                     onChanged: (newValue) {
                       muted.value = false;
+                      QuickMute.instance.leave(player);
                       player.setVolume(newValue);
                       AppSettingsController.instance.setPlayerVolume(newValue);
                     },

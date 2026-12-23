@@ -73,6 +73,12 @@ class AppSettingsController extends GetxController
         .getValue(LocalStorageService.kNoticeNewestAtBottom, true);
     liveRankTab.value = LocalStorageService.instance
         .getValue(LocalStorageService.kLiveRankTab, true);
+    fullscreenClock.value = LocalStorageService.instance
+        .getValue(LocalStorageService.kFullscreenClock, true);
+    bottomBarPip.value = LocalStorageService.instance
+        .getValue(LocalStorageService.kBottomBarPip, true);
+    chatHeaderTranslucent.value = LocalStorageService.instance
+        .getValue(LocalStorageService.kChatHeaderTranslucent, true);
     chatNewestAtBottom.value = LocalStorageService.instance
         .getValue(LocalStorageService.kChatNewestAtBottom, true);
     replayInfoCollapsed.value = LocalStorageService.instance
@@ -899,6 +905,29 @@ class AppSettingsController extends GetxController
   void setLiveRankTab(bool e) {
     liveRankTab.value = e;
     LocalStorageService.instance.setValue(LocalStorageService.kLiveRankTab, e);
+  }
+
+  /// 全屏时顶部栏右边显示当前时间（电脑窗口全屏、小窗时本来就不显示）
+  var fullscreenClock = true.obs;
+  void setFullscreenClock(bool e) {
+    fullscreenClock.value = e;
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kFullscreenClock, e);
+  }
+
+  /// 手机、平板不全屏时，底栏有小窗键（iOS 画中画、安卓系统小窗）
+  var bottomBarPip = true.obs;
+  void setBottomBarPip(bool e) {
+    bottomBarPip.value = e;
+    LocalStorageService.instance.setValue(LocalStorageService.kBottomBarPip, e);
+  }
+
+  /// 竖屏时主播信息和标签栏半透明，浮在聊天列表上（关闭时排在聊天列表上面）
+  var chatHeaderTranslucent = true.obs;
+  void setChatHeaderTranslucent(bool e) {
+    chatHeaderTranslucent.value = e;
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kChatHeaderTranslucent, e);
   }
 
   var qualityLevel = 1.obs;

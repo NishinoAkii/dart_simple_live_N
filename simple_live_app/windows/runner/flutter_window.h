@@ -41,10 +41,17 @@ class FlutterWindow : public Win32Window {
 
   void SetUpShortcutChannel();
   // "setCapture" from Dart: which keys to take, and whether the IME has to
-  // stay out of the way meanwhile.
+  // stay out of the way meanwhile. Also "registerHotKey" / "unregisterHotKey"
+  // for the quick-mute key.
   void OnShortcutCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  // Takes |vk| as a system-wide hot key while the windows are hidden by quick
+  // mute; WM_HOTKEY is sent to Dart as "hotKey". Returns false when another
+  // program holds the key.
+  bool RegisterQuickMuteHotKey(UINT vk);
+  // Gives the hot key back; a no-op when none is held.
+  void UnregisterQuickMuteHotKey();
   // Takes the IME context away from the Flutter view, so a Chinese input
   // method cannot turn the shortcut letters into composition text.
   void SuspendIme();
@@ -68,6 +75,8 @@ class FlutterWindow : public Win32Window {
   // Scan codes (with the extended-key bit) whose key-down was taken, so the
   // matching key-up is taken too and Flutter never sees an unpaired event.
   std::set<UINT> swallowed_scan_codes_;
+  // Whether the quick-mute hot key is registered on this window.
+  bool quick_mute_hot_key_ = false;
 
   // simple_live/capture: clipboard image/files and recording this window.
   std::unique_ptr<CaptureChannel> capture_channel_;

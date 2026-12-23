@@ -26,6 +26,7 @@ simple_live_N is a modified version of [Simple Live](https://github.com/xiaoyaoc
 - Sync between devices: follows, watch history, settings and live source subscriptions sync over WebDAV or the LAN, with times converted between time zones.
 - Danmaku in picture-in-picture: the floating window on Android and iOS can show danmaku, with its own style settings.
 - Windows multi-window: up to 6 live rooms at once, with video rendered directly through Direct3D 11 for lower CPU use.
+- Keyboard control: on desktop, the arrow keys move the selection, Enter opens it and Space opens its menu; in a live room they also switch the side panel tabs and followed rooms. Esc mutes every window at once, and on Windows it can also hide all windows.
 - Interface languages: Simplified Chinese, Traditional Chinese and English built in; [translations](https://github.com/NishinoAkii/dart_simple_live_N-sources/blob/main/README.en.md) such as Japanese and Spanish can be downloaded in the app.
 
 Twitch, Kick, YouTube and other platforms have also been added, as well as a Linux version. See [Releases](https://github.com/NishinoAkii/dart_simple_live_N/releases) for the changes in each version.

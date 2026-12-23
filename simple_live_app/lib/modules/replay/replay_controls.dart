@@ -20,6 +20,7 @@ import 'package:simple_live_app/app/desktop_shortcuts.dart';
 import 'package:simple_live_app/app/player_drag_adjust.dart';
 import 'package:simple_live_app/app/player_lock.dart';
 import 'package:simple_live_app/app/player_mute.dart';
+import 'package:simple_live_app/app/quick_mute.dart';
 import 'package:simple_live_app/app/volume_boost.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/replay/replay_controller.dart';
@@ -388,7 +389,11 @@ class _ReplayPlayerControlsState extends State<ReplayPlayerControls> {
         controller.toggleDanmaku();
         _showTip(controller.showDanmaku.value ? "弹幕已开启".t : "弹幕已关闭".t);
       case ShortcutAction.mute:
-        var muted = PlayerMute.toggle(player);
+        // 一键静音时显示的是静音：按一下就是取消静音（回放自己的静音也一起取消）
+        var quick = QuickMute.instance.leave(player);
+        var muted = quick && !PlayerMute.isMuted(player)
+            ? false
+            : PlayerMute.toggle(player);
         _showTip(muted ? "已静音".t : "已取消静音".t);
       case ShortcutAction.refresh:
         controller.retry();
@@ -403,6 +408,9 @@ class _ReplayPlayerControlsState extends State<ReplayPlayerControls> {
       case ShortcutAction.screenshot:
         // 和顶栏的截图键一样
         unawaited(controller.capture.screenshot());
+      case ShortcutAction.quickMute:
+        // 一键静音在整个 App 里处理（QuickMuteKeys），不会交到这里
+        return false;
     }
     return true;
   }
@@ -1119,7 +1127,8 @@ class _ReplayPlayerControlsState extends State<ReplayPlayerControls> {
               compact: compact,
               onPressed: () => _showVolumeSlider(buttonContext),
               icon: Icon(
-                volume <= 0
+                // 一键静音时也显示成静音
+                volume <= 0 || QuickMute.instance.silences(player)
                     ? Icons.volume_off
                     : volume < 50
                         ? Icons.volume_down

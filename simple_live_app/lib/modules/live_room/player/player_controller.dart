@@ -23,6 +23,7 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/multi_window/window_set.dart';
 import 'package:simple_live_app/app/player_lock.dart';
 import 'package:simple_live_app/app/player_mute.dart';
+import 'package:simple_live_app/app/quick_mute.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/app/volume_boost.dart';
 import 'package:simple_live_app/app/window_geometry.dart';
@@ -810,6 +811,8 @@ mixin PlayerGestureControlMixin
 
   Future _realSetVolume(int volume) async {
     Log.logPrint(volume);
+    // 手动调了音量：这个播放器不再跟着一键静音
+    QuickMute.instance.leave(player);
     if (PlayerDragAdjust.usesSystemVolume) {
       // 100% 以内是系统音量；以上系统音量开满，加播放器增益
       var split = VolumeBoost.phoneSplit(volume);
@@ -890,6 +893,16 @@ class PlayerController extends BaseController
   void setMuted(bool value) {
     muted.value = value;
     player.setVolume(value ? 0 : PlayerMute.outputVolume);
+  }
+
+  /// 显示成静音：自己静音了，或者一键静音开着（[QuickMute]，不改 [muted]）
+  bool get shownMuted => muted.value || QuickMute.instance.silences(player);
+
+  /// 静音按钮、静音快捷键：按显示的切换。一键静音时显示的是静音，按一下就是取消静音，
+  /// 这个播放器不再跟着一键静音
+  void toggleMuted() {
+    var quick = QuickMute.instance.leave(player);
+    setMuted(!(muted.value || quick));
   }
 
   /// 手机上的系统音量：静音时调大了（音量键、手势）就取消静音

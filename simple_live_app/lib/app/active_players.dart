@@ -8,7 +8,23 @@ class ActivePlayers {
 
   static final List<void Function()> _idleListeners = [];
 
-  static void add(Player player) => _players.add(player);
+  static final List<void Function(Player player)> _openListeners = [];
+
+  static void add(Player player) {
+    if (!_players.add(player)) {
+      return;
+    }
+    for (var listener in List.of(_openListeners)) {
+      listener(player);
+    }
+  }
+
+  /// 新开了一个播放器时调用（一键静音开着时，新开的也没有声音）
+  static void addOpenListener(void Function(Player player) listener) =>
+      _openListeners.add(listener);
+
+  static void removeOpenListener(void Function(Player player) listener) =>
+      _openListeners.remove(listener);
 
   static void remove(Player player) {
     _players.remove(player);

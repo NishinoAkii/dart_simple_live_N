@@ -26,6 +26,7 @@ import 'package:simple_live_app/app/multi_window/window_server.dart';
 import 'package:simple_live_app/app/multi_window/window_set.dart';
 import 'package:simple_live_app/app/multi_window/window_snapshot.dart';
 import 'package:simple_live_app/app/multi_window/window_switcher.dart';
+import 'package:simple_live_app/app/quick_mute.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/window_geometry.dart';
 import 'package:simple_live_app/app/window_memory.dart';
@@ -346,6 +347,9 @@ class MultiWindow {
           // “播放时使用登录账号”在主窗口的设置里改：这个窗口跟着变
           onPlayLogin: AppSettingsController.instance.followPlayWithLogin,
           playLoginNow: () => PlayLogin.enabled,
+          // 一键静音由主窗口管：所有窗口一起静音、一起藏起来
+          onQuickMute: (on) => QuickMute.instance.setLayer(on),
+          onHide: (hidden) => QuickMute.instance.followHidden(hidden),
         ));
       }
     }));
@@ -709,6 +713,21 @@ class MultiWindow {
   /// 各有一份开关（核心库的 PlayLogin），不通知的话要到重开才生效
   static void playLoginChanged(bool on) => _host?.server.setPlayLogin(on);
 
+  /// 主窗口：一键静音开、关了（[muted]），藏起、显示了所有窗口（[hidden]），
+  /// 告诉开着的副窗口。没开过副窗口时什么都不做
+  static void quickMuteChanged({bool? muted, bool? hidden}) {
+    var server = _host?.server;
+    if (server == null) {
+      return;
+    }
+    if (muted != null) {
+      server.setQuickMute(muted);
+    }
+    if (hidden != null) {
+      server.setHidden(hidden);
+    }
+  }
+
   /// 在新窗口里打开这个直播间。[title]、[userName] 只是先记着显示用，
   /// 副窗口读到直播间信息后会换成新的
   static Future<bool> openRoom(Site site, String roomId,
@@ -987,6 +1006,9 @@ class WindowHost {
   }) : server = WindowServer(sink) {
     server.onReport = _onReport;
     server.playLoginNow = () => PlayLogin.enabled;
+    // 一键静音：副窗口里按的交给这里；静音时新开的副窗口一连上也静音
+    server.onQuickMute = () => QuickMute.instance.pressedInSub();
+    server.quickMuteNow = () => QuickMute.instance.active.value;
     // 主窗口置顶、取消置顶：开着的副窗口都跟着变；主窗口的也记在开着的这一组里
     _pinWorker = ever<bool>(WindowPin.instance.pinned, (value) {
       server.setPin(value);

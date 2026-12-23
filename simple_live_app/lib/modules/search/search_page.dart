@@ -6,6 +6,7 @@ import 'package:simple_live_app/modules/search/search_list_controller.dart';
 import 'package:simple_live_app/modules/search/search_list_view.dart';
 import 'package:simple_live_app/modules/search/widgets/search_suggest_panel.dart';
 import 'package:simple_live_app/widgets/keep_typing.dart';
+import 'package:simple_live_app/widgets/shown_in_tab.dart';
 import 'package:simple_live_app/widgets/site_logo.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
 
@@ -105,17 +106,20 @@ class SearchPage extends GetView<AppSearchController> {
           TabBarView(
             physics: const NeverScrollableScrollPhysics(),
             controller: controller.tabController,
-            children: controller.sites
-                .map((e) => SearchListView(
-                          e.id,
-                        )
-                    // (e) => e.id == Constant.kDouyin
-                    //     ? const DouyinSearchView()
-                    //     : SearchListView(
-                    //         e.id,
-                    //       ),
-                    )
-                .toList(),
+            children: focusShownTab(
+              controller.sites
+                  .map((e) => SearchListView(
+                            e.id,
+                          )
+                      // (e) => e.id == Constant.kDouyin
+                      //     ? const DouyinSearchView()
+                      //     : SearchListView(
+                      //         e.id,
+                      //       ),
+                      )
+                  .toList(),
+              controller: controller.tabController,
+            ),
           ),
           // 输入时的联想、最近搜索
           Obx(

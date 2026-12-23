@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/app/name_color.dart';
 import 'package:simple_live_app/modules/live_room/chat_face.dart';
 import 'package:simple_live_app/modules/live_room/chat_log.dart';
+import 'package:simple_live_app/modules/live_room/chat_top_inset.dart';
 import 'package:simple_live_app/modules/live_room/danmaku_export_dialog.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/user_card/live_user_card.dart';
@@ -31,12 +32,17 @@ class LiveChatSearchView extends StatelessWidget {
   Widget build(BuildContext context) {
     // 竖屏时键盘会把聊天区挤得很小，改在底部弹窗里输入
     var portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
+    // 主播信息和标签栏浮在聊天列表上时（手机竖屏）它们占的高度
+    var inset = ChatTopInset.of(context);
     return Obx(() {
       var showBar = controller.chatSearchOpen.value && !portrait;
       var searching = controller.chatSearchTitle.value.isNotEmpty;
+      // 看搜索结果时结果的标题排在浮层下面，下面的按键不用再让
+      var top = searching ? 0.0 : inset;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (searching && inset > 0) SizedBox(height: inset),
           if (showBar)
             Padding(
               key: const ValueKey("chat_search_bar"),
@@ -61,7 +67,7 @@ class LiveChatSearchView extends StatelessWidget {
                 ),
                 if (!showBar)
                   Positioned(
-                    top: 4,
+                    top: top + 4,
                     right: 4,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
