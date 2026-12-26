@@ -19,10 +19,26 @@ class AppColors {
 }
 
 class AppStyle {
+  /// Linux 的中文字体：按顺序找装了的（和 Windows 的微软雅黑一样用简体字形），
+  /// 都没有时交给 fontconfig
+  static const List<String> linuxCjkFonts = [
+    "Noto Sans CJK SC",
+    "Noto Sans SC",
+    "Source Han Sans SC",
+    "Source Han Sans CN",
+    "WenQuanYi Micro Hei",
+    "WenQuanYi Zen Hei",
+    "Droid Sans Fallback",
+  ];
+
+  static List<String>? get _fontFallback =>
+      Platform.isLinux ? linuxCjkFonts : null;
+
   static ThemeData lightTheme = ThemeData(
     colorScheme: AppColors.lightColorScheme,
     useMaterial3: true,
     fontFamily: Platform.isWindows ? "Microsoft YaHei" : null,
+    fontFamilyFallback: _fontFallback,
     visualDensity: VisualDensity.standard,
     appBarTheme: AppBarTheme(
       //elevation: 0,
@@ -64,9 +80,11 @@ class AppStyle {
     visualDensity: VisualDensity.standard,
     textTheme: ThemeData.dark().textTheme.apply(
           fontFamily: Platform.isWindows ? "Microsoft YaHei" : null,
+          fontFamilyFallback: _fontFallback,
         ),
     primaryTextTheme: ThemeData().textTheme.apply(
           fontFamily: Platform.isWindows ? "Microsoft YaHei" : null,
+          fontFamilyFallback: _fontFallback,
         ),
     appBarTheme: AppBarTheme(
       //elevation: 0,

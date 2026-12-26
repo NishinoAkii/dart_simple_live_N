@@ -2688,6 +2688,11 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     if (detail.value == null) {
       return;
     }
+    // Linux 的系统分享只能交给邮件程序（share_plus 拼成 mailto:）：改为复制链接
+    if (Platform.isLinux) {
+      copyUrl();
+      return;
+    }
     AppShare.share(ShareParams(uri: Uri.parse(detail.value!.url)));
   }
 

@@ -27,7 +27,7 @@ class RemoteSyncWebDAVController extends BaseController {
   var isSyncPlatformAccounts =
       WebDavSyncOptions.isOn(WebDavSyncOptions.platformAccounts).obs;
 
-  /// 直播源：恢复时补上订阅，并从地址安装本机没有的源（本版本专用）
+  /// 直播源：恢复时本机没有的订阅和源列为待确认（本版本专用）
   var isSyncLiveSources =
       WebDavSyncOptions.isOn(WebDavSyncOptions.liveSources).obs;
 

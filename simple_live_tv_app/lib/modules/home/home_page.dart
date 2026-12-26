@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
 import 'package:lottie/lottie.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
+import 'package:simple_live_tv_app/app/controller/site_settings.dart';
 import 'package:simple_live_tv_app/app/utils.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
+import 'package:simple_live_tv_app/modules/follow_user/follow_grid.dart';
+import 'package:simple_live_tv_app/modules/follow_user/follow_toolbar.dart';
 import 'package:simple_live_tv_app/modules/home/home_controller.dart';
 import 'package:simple_live_tv_app/services/follow_user_service.dart';
 import 'package:simple_live_tv_app/widgets/app_scaffold.dart';
 import 'package:simple_live_tv_app/widgets/button/highlight_button.dart';
 import 'package:simple_live_tv_app/widgets/button/highlight_list_tile.dart';
-import 'package:simple_live_tv_app/widgets/card/anchor_card.dart';
 import 'package:simple_live_tv_app/widgets/button/home_big_button.dart';
 import 'package:simple_live_tv_app/widgets/net_image.dart';
 import 'package:simple_live_tv_app/widgets/status/app_empty_widget.dart';
@@ -46,7 +48,7 @@ class HomePage extends GetView<HomeController> {
               HighlightButton(
                 focusNode: AppFocusNode(),
                 iconData: Icons.settings,
-                text: "设置",
+                text: "设置".t,
                 onTap: () {
                   controller.toSettings();
                 },
@@ -60,66 +62,20 @@ class HomePage extends GetView<HomeController> {
               children: [
                 Padding(
                   padding: AppStyle.edgeInsetsH48,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: HomeBigButton(
-                          autofocus: true,
-                          focusNode: AppFocusNode(),
-                          text: "热门直播",
-                          iconData: Remix.fire_line,
-                          onTap: controller.toHotLive,
-                        ),
-                      ),
-                      AppStyle.hGap48,
-                      Expanded(
-                        child: HomeBigButton(
-                          autofocus: true,
-                          focusNode: AppFocusNode(),
-                          text: "直播类目",
-                          iconData: Remix.apps_line,
-                          onTap: controller.toCategory,
-                        ),
-                      ),
-                      AppStyle.hGap48,
-                      Expanded(
-                        child: HomeBigButton(
-                          autofocus: true,
-                          focusNode: AppFocusNode(),
-                          text: "搜索直播",
-                          iconData: Remix.search_2_line,
-                          onTap: showSearchDialog,
-                        ),
-                      ),
-                      // AppStyle.hGap40,
-                      // Expanded(
-                      //   child: HomeBigButton(
-                      //     focusNode: AppFocusNode(),
-                      //     text: "我的关注",
-                      //     iconData: Icons.favorite_border,
-                      //     onTap: controller.toFollow,
-                      //   ),
-                      // ),
-                      AppStyle.hGap48,
-                      Expanded(
-                        child: HomeBigButton(
-                          focusNode: AppFocusNode(),
-                          text: "观看记录",
-                          iconData: Icons.history,
-                          onTap: controller.toHistory,
-                        ),
-                      ),
-                      AppStyle.hGap48,
-                      Expanded(
-                        child: HomeBigButton(
-                          focusNode: AppFocusNode(),
-                          text: "数据同步",
-                          iconData: Icons.devices,
-                          onTap: controller.toSync,
-                        ),
-                      ),
-                    ],
+                  // 按钮顺序见 设置 → 界面 → 首页按钮顺序（SiteSettings.homeSort）
+                  child: Obx(
+                    () => Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        for (var (i, key)
+                            in SiteSettings.instance.homeSort.toList().indexed) ...[
+                          if (i > 0) AppStyle.hGap48,
+                          Expanded(
+                            child: buildHomeButton(key, autofocus: i == 0),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
                 AppStyle.vGap32,
@@ -142,7 +98,7 @@ class HomePage extends GetView<HomeController> {
                       AppStyle.hGap24,
                       Expanded(
                         child: Text(
-                          "我的关注",
+                          "我的关注".t,
                           style: AppStyle.titleStyleWhite,
                         ),
                       ),
@@ -161,7 +117,7 @@ class HomePage extends GetView<HomeController> {
                               ),
                               AppStyle.hGap16,
                               Text(
-                                "更新状态中...",
+                                "更新状态中…".t,
                                 style: AppStyle.textStyleWhite,
                               ),
                             ],
@@ -169,17 +125,20 @@ class HomePage extends GetView<HomeController> {
                         ),
                       ),
                       AppStyle.hGap16,
+                      // 筛选、显示方式、搜索、开播提醒
+                      const FollowToolbar(),
+                      AppStyle.hGap32,
                       HighlightButton(
                         focusNode: AppFocusNode(),
                         iconData: Icons.settings,
-                        text: "管理",
+                        text: "管理".t,
                         onTap: showManageDialog,
                       ),
                       AppStyle.hGap32,
                       HighlightButton(
                         focusNode: AppFocusNode(),
                         iconData: Icons.refresh,
-                        text: "刷新",
+                        text: "刷新".t,
                         onTap: () {
                           FollowUserService.instance.refreshData();
                         },
@@ -188,29 +147,8 @@ class HomePage extends GetView<HomeController> {
                   ),
                 ),
                 AppStyle.vGap32,
-                Obx(
-                  () => MasonryGridView.count(
-                    padding: AppStyle.edgeInsetsH48,
-                    itemCount: FollowUserService.instance.list.length,
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 48.w,
-                    mainAxisSpacing: 48.w,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemBuilder: (_, i) {
-                      var item = FollowUserService.instance.list[i];
-                      return Obx(
-                        () => AnchorCard(
-                          face: item.face,
-                          name: item.userName,
-                          siteId: item.siteId,
-                          liveStatus: item.liveStatus.value,
-                          roomId: item.roomId,
-                        ),
-                      );
-                    },
-                  ),
-                ),
+                // 按筛选、排序、分组和样式排好的关注（备注、置顶、特别关注见 follow_view_state.dart）
+                const FollowGrid(),
                 Obx(
                   () => Visibility(
                     visible: FollowUserService.instance.list.isEmpty,
@@ -225,7 +163,7 @@ class HomePage extends GetView<HomeController> {
                         ),
                         AppStyle.vGap24,
                         Text(
-                          "暂无任何关注\n您可以从其他端同步数据到此处",
+                          "暂无任何关注\n您可以从其他端同步数据到此处".t,
                           textAlign: TextAlign.center,
                           style: AppStyle.textStyleWhite,
                         ),
@@ -233,7 +171,7 @@ class HomePage extends GetView<HomeController> {
                         HighlightButton(
                           focusNode: AppFocusNode(),
                           iconData: Icons.devices,
-                          text: "同步数据",
+                          text: "同步数据".t,
                           onTap: () {
                             controller.toSync();
                           },
@@ -264,7 +202,7 @@ class HomePage extends GetView<HomeController> {
               HighlightButton(
                 focusNode: AppFocusNode(),
                 iconData: Icons.arrow_back,
-                text: "返回",
+                text: "返回".t,
                 onTap: () {
                   //Utils.hideRightDialog();
                   Get.back();
@@ -272,7 +210,7 @@ class HomePage extends GetView<HomeController> {
               ),
               AppStyle.hGap32,
               Text(
-                "关注管理",
+                "关注管理".t,
                 style: AppStyle.titleStyleWhite.copyWith(
                   fontSize: 36.w,
                   fontWeight: FontWeight.bold,
@@ -323,8 +261,8 @@ class HomePage extends GetView<HomeController> {
                 Obx(
                   () => Visibility(
                     visible: FollowUserService.instance.list.isEmpty,
-                    child: const AppEmptyWidget(
-                      text: "关注列表为空，快去关注一些主播吧",
+                    child: AppEmptyWidget(
+                      text: "关注列表为空，快去关注一些主播吧".t,
                     ),
                   ),
                 ),
@@ -336,88 +274,33 @@ class HomePage extends GetView<HomeController> {
     );
   }
 
-  void showSearchDialog() {
-    var textController = TextEditingController();
-    var mode = 0.obs;
-    var roomFocusNode = AppFocusNode()..isFoucsed.value = true;
-    var anchorFocusNode = AppFocusNode();
-    showDialog(
-      context: Get.context!,
-      builder: (_) => AlertDialog(
-        backgroundColor: Get.theme.cardColor,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppStyle.radius16,
+  /// 首页的一个大按钮（[key] 见 SiteSettings.homeItems）
+  Widget buildHomeButton(String key, {bool autofocus = false}) {
+    var (text, icon, onTap) = switch (key) {
+      SiteSettings.homeCategory => (
+          "直播类目".t,
+          Remix.apps_line,
+          controller.toCategory
         ),
-        contentPadding: AppStyle.edgeInsetsA48,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.start,
-              children: [
-                Obx(
-                  () => HighlightButton(
-                    text: "直播间",
-                    iconData: Icons.live_tv,
-                    selected: mode.value == 0,
-                    focusNode: roomFocusNode,
-                    autofocus: roomFocusNode.isFoucsed.value,
-                    onTap: () {
-                      mode.value = 0;
-                    },
-                  ),
-                ),
-                AppStyle.hGap40,
-                Obx(
-                  () => HighlightButton(
-                    text: "主播",
-                    selected: mode.value == 1,
-                    iconData: Icons.person,
-                    focusNode: anchorFocusNode,
-                    autofocus: anchorFocusNode.isFoucsed.value,
-                    onTap: () {
-                      mode.value = 1;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            AppStyle.vGap48,
-            SizedBox(
-              width: 700.w,
-              child: TextField(
-                controller: textController,
-                style: AppStyle.textStyleWhite,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (e) {
-                  Get.back();
-                  if (e.isEmpty) {
-                    return;
-                  }
-                  if (mode.value == 0) {
-                    controller.toSearchRoom(textController.text);
-                  } else {
-                    controller.toSearchAnchor(textController.text);
-                  }
-                },
-                decoration: InputDecoration(
-                  hintText: mode.value == 0 ? "点击输入关键字搜索" : "点击主播昵称搜索",
-                  hintStyle: AppStyle.textStyleWhite,
-                  border: OutlineInputBorder(
-                    borderRadius: AppStyle.radius16,
-                    borderSide: BorderSide(width: 4.w),
-                  ),
-                  filled: true,
-                  isDense: true,
-                  fillColor: Get.theme.primaryColor,
-                  contentPadding: AppStyle.edgeInsetsA32,
-                ),
-              ),
-            ),
-          ],
+      SiteSettings.homeSearch => (
+          "搜索直播".t,
+          Remix.search_2_line,
+          controller.toSearch
         ),
-      ),
+      SiteSettings.homeHistory => (
+          "观看记录".t,
+          Icons.history,
+          controller.toHistory
+        ),
+      SiteSettings.homeSync => ("数据同步".t, Icons.devices, controller.toSync),
+      _ => ("热门直播".t, Remix.fire_line, controller.toHotLive),
+    };
+    return HomeBigButton(
+      autofocus: autofocus,
+      focusNode: AppFocusNode(),
+      text: text,
+      iconData: icon,
+      onTap: onTap,
     );
   }
 }

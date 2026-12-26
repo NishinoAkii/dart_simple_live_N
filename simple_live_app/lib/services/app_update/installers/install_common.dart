@@ -29,6 +29,15 @@ class UpdateInstallCancelled extends UpdateInstallError {
   const UpdateInstallCancelled(super.message);
 }
 
+/// 更新前留下的上一个版本（设置里的“回到上一个版本”，Windows、Linux）
+class UpdateBackup {
+  final String dir;
+
+  /// 上一个版本的版本号；读不到时为空
+  final String version;
+  const UpdateBackup(this.dir, this.version);
+}
+
 /// 按文件名结尾挑安装包：按 [suffixes] 的顺序找，先找到的优先，不分大小写。
 /// 同一个版本重新编译过时 Release 里会有几份（文件名的运行编号 -b48- 不同），取编号最大的
 ReleaseAsset? pickAssetBySuffix(

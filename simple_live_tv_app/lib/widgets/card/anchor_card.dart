@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
 import 'package:simple_live_tv_app/widgets/highlight_widget.dart';
 import 'package:simple_live_tv_app/widgets/net_image.dart';
@@ -31,12 +33,17 @@ class AnchorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var site = Sites.allSites[siteId]!;
+    // 直播源平台没装（或已删除）时不崩，点开给出提示
+    var site = Sites.allSites[siteId];
     var focusNode = this.focusNode ?? AppFocusNode();
     return Obx(
       () => HighlightWidget(
         onTap: onTap ??
             () {
+              if (site == null) {
+                SmartDialog.showToast(Sites.missingSiteText(siteId));
+                return;
+              }
               AppNavigator.toLiveRoomDetail(site: site, roomId: roomId);
             },
         focusNode: focusNode,
@@ -77,12 +84,12 @@ class AnchorCard extends StatelessWidget {
                             children: [
                               WidgetSpan(
                                 child: Image.asset(
-                                  site.logo,
+                                  site?.logo ?? "assets/images/logo.png",
                                   width: 32.w,
                                 ),
                               ),
                               TextSpan(
-                                text: " ${site.name}",
+                                text: " ${site?.name ?? siteId}",
                               ),
                             ],
                           ),
@@ -114,7 +121,7 @@ class AnchorCard extends StatelessWidget {
                     ),
                   ),
                   child: Text(
-                    "直播中",
+                    "直播中".t,
                     style: TextStyle(
                       fontSize: 24.w,
                       color: Colors.white,

@@ -122,6 +122,8 @@ void main() {
     storage = MemoryStorage.install();
     shortcuts = DesktopShortcuts.instance = DesktopShortcuts();
     DesktopShortcuts.debugCanHide = true;
+    // 热键码按 Windows 的虚拟键码断言（Esc 是 27）；macOS、Linux 的另有测试
+    ShortcutKeys.debugHotKeyOs = "windows";
     windows = _FakeWindows();
     mpv = {};
     QuickMute.instance.dispose();
@@ -140,6 +142,7 @@ void main() {
     quick.dispose();
     QuickMute.instance = QuickMute();
     DesktopShortcuts.debugCanHide = null;
+    ShortcutKeys.debugHotKeyOs = null;
     DesktopShortcuts.instance = DesktopShortcuts();
     QuickMuteKeys.readFullScreen = readFullScreen;
     Get.reset();

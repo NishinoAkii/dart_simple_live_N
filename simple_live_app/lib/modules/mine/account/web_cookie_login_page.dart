@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
+import 'package:simple_live_app/app/linux_web_login.dart';
 import 'package:simple_live_app/app/log.dart';
+import 'package:simple_live_app/i18n/i18n.dart';
 
 /// 网页登录参数：登录后从 Cookie 中读取令牌
 class WebCookieLoginArgs {
@@ -46,16 +51,45 @@ class WebCookieLoginController extends GetxController {
   final WebCookieLoginArgs args;
   WebCookieLoginController(this.args);
 
-  final CookieManager cookieManager = CookieManager.instance();
+  /// 网页登录用的浏览器标识（和电脑上的 Chrome 一样）
+  static const userAgent =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+
+  /// Linux：登录页在另开的 WebKitGTK 窗口里（[LinuxWebLogin]）
+  static bool get nativeWindow => !kIsWeb && Platform.isLinux;
+
+  late final CookieManager cookieManager = CookieManager.instance();
   Timer? _timer;
   bool _checking = false;
   bool _done = false;
+  bool _closed = false;
 
   @override
   void onInit() {
     // 登录弹窗不一定触发页面跳转，定时检查 Cookie
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => check());
+    if (nativeWindow) {
+      unawaited(openWindow());
+    }
     super.onInit();
+  }
+
+  /// Linux：打开（或重新打开）登录窗口；用户关掉窗口时离开登录页
+  Future<void> openWindow() async {
+    var ok = await LinuxWebLogin.open(
+      args.loginUrl,
+      userAgent: userAgent,
+      title: args.title,
+      onClosed: () {
+        if (!_closed && !_done) {
+          Get.back();
+        }
+      },
+    );
+    if (!ok && !_closed) {
+      SmartDialog.showToast("无法打开登录窗口".t);
+      Get.back();
+    }
   }
 
   Future<void> check() async {
@@ -84,6 +118,9 @@ class WebCookieLoginController extends GetxController {
 
   /// 读取登录后的令牌；还没登录完成时返回空
   Future<String> readCookie() async {
+    if (nativeWindow) {
+      return cookieText(await LinuxWebLogin.cookies(args.cookieUrl));
+    }
     var url = WebUri(args.cookieUrl);
     if (!args.wholeCookie) {
       var cookie =
@@ -101,9 +138,32 @@ class WebCookieLoginController extends GetxController {
     return cookies.map((e) => "${e.name}=${e.value ?? ""}").join("; ");
   }
 
+  /// 按 [args] 从 Cookie 列表（名字、值）里取：只要 [WebCookieLoginArgs.cookieName] 的值，
+  /// 或者登录完成后的整串；还没登录完成时为空
+  @visibleForTesting
+  String cookieText(List<(String, String)> cookies) {
+    if (!args.wholeCookie) {
+      for (var (name, value) in cookies) {
+        if (name == args.cookieName && value.isNotEmpty) {
+          return value;
+        }
+      }
+      return "";
+    }
+    var names = {args.cookieName, ...args.otherCookieNames};
+    if (!cookies.any((e) => names.contains(e.$1) && e.$2.isNotEmpty)) {
+      return "";
+    }
+    return cookies.map((e) => "${e.$1}=${e.$2}").join("; ");
+  }
+
   @override
   void onClose() {
+    _closed = true;
     _timer?.cancel();
+    if (nativeWindow) {
+      unawaited(LinuxWebLogin.close());
+    }
     super.onClose();
   }
 }
@@ -130,14 +190,27 @@ class WebCookieLoginPage extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: InAppWebView(
-              initialUrlRequest: URLRequest(url: WebUri(args.loginUrl)),
-              initialSettings: InAppWebViewSettings(
-                userAgent:
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-              ),
-              onLoadStop: (_, __) => controller.check(),
-            ),
+            child: WebCookieLoginController.nativeWindow
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text("已在新窗口打开登录页，登录完成后自动返回".t),
+                        AppStyle.vGap12,
+                        TextButton(
+                          onPressed: controller.openWindow,
+                          child: Text("重新打开登录窗口".t),
+                        ),
+                      ],
+                    ),
+                  )
+                : InAppWebView(
+                    initialUrlRequest: URLRequest(url: WebUri(args.loginUrl)),
+                    initialSettings: InAppWebViewSettings(
+                      userAgent: WebCookieLoginController.userAgent,
+                    ),
+                    onLoadStop: (_, __) => controller.check(),
+                  ),
           ),
         ],
       ),

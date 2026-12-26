@@ -13,6 +13,7 @@ Future<DanmakuController> _pumpScreen(
   GlobalKey key, {
   double height = 200,
   double area = 1.0,
+  int fontWeight = 4,
 }) async {
   DanmakuController? controller;
   await tester.pumpWidget(
@@ -25,7 +26,8 @@ Future<DanmakuController> _pumpScreen(
             height: height,
             child: DanmakuScreen(
               createdController: (c) => controller = c,
-              option: DanmakuOption(fontSize: 20, area: area),
+              option: DanmakuOption(
+                  fontSize: 20, area: area, fontWeight: fontWeight),
             ),
           ),
         ),
@@ -118,6 +120,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     expect(await _redPixels(tester, key), greaterThan(300));
     await _dispose(tester, controller);
+  });
+
+  testWidgets('字体粗细超出范围（旧版本的“极粗”9、同步来的值）不报错', (tester) async {
+    for (var weight in [9, 12, -1]) {
+      var key = GlobalKey();
+      var controller = await _pumpScreen(tester, key, fontWeight: weight);
+      controller.addDanmaku(_red());
+      controller.addDanmaku(DanmakuContentItem("scroll"));
+      controller.addDanmaku(SpecialDanmakuContentItem(
+        "special",
+        duration: 1000,
+        color: const Color(0xFFFFFFFF),
+        fontSize: 20,
+        // 透明度会变：画的时候按字重重新排版
+        alphaTween: Tween(begin: 1.0, end: 0.5),
+        translateXTween: Tween(begin: 0.1, end: 0.1),
+        translateYTween: Tween(begin: 0.1, end: 0.1),
+      ));
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull, reason: "$weight");
+      expect(await _redPixels(tester, key), greaterThan(300),
+          reason: "$weight");
+      await _dispose(tester, controller);
+    }
   });
 
   group('表情大小', () {

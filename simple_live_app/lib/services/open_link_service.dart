@@ -28,7 +28,8 @@ import 'package:window_manager/window_manager.dart';
 ///
 /// - 安卓、iOS、macOS：原生收到的经通道 [channel] 交来（open）；Dart 就绪前收到的
 ///   由原生存着，[markReady] 时一并取走（ready）。
-/// - Windows：启动参数里的链接；拖进主窗口的文字（runner 的 open_link.cpp，同一通道的 open）；
+/// - Windows、Linux：启动参数里的链接；拖进主窗口的文字（Windows runner 的 open_link.cpp、
+///   Linux 的 my_application.cc、macOS 的 MainFlutterWindow.swift，同一通道的 open）；
 ///   新启动的进程转交来的链接（[LinkForwardServer]）。
 ///
 /// 主页出来前收到的先排着（[OpenLinkQueue]）。多开的副窗口不处理链接
@@ -60,6 +61,9 @@ class OpenLinkService {
   LinkForwardServer? _server;
   bool _started = false;
 
+  /// macOS 的副窗口：原生交来的转给主窗口
+  bool _relaying = false;
+
   /// 启动参数里的链接（Windows 上点了链接、把链接交给 exe 时）；没有链接时为 null
   static String? launchText(List<String> args) {
     var text =
@@ -72,26 +76,24 @@ class OpenLinkService {
         : text;
   }
 
-  /// Windows：主窗口已经开着时，带着链接启动的把链接交给它；没带链接、窗口被一键静音
+  /// 启动参数带链接、要有转交服务的系统：Windows、Linux（Linux 每次打开都是一个新进程，
+  /// 1.29.0 起和 Windows 一样交给开着的主窗口）。macOS 由系统交给开着的程序
+  static bool get forwardsLaunch => Platform.isWindows || Platform.isLinux;
+
+  /// Windows、Linux：主窗口已经开着时，带着链接启动的把链接交给它；没带链接、窗口被一键静音
   /// 藏起来时让它都显示出来。交给了主窗口的这个进程退出。
   /// 要在打开数据前调用；主窗口不在时照常启动，启动后打开链接
   static Future<void> forwardToRunningMain(List<String> args) async {
-    if (!Platform.isWindows || MultiWindow.isSecondary) {
+    if (!forwardsLaunch || MultiWindow.isSecondary) {
       return;
     }
     var text = launchText(args);
     var dir = (await getApplicationSupportDirectory()).path;
     // 这个进程由点链接、双击图标的程序启动，可以让出前台：主窗口收到后能到最前面
+    var allow = Platform.isWindows ? WindowsNative.allowForeground : null;
     var sent = text == null
-        ? await LinkForwardClient.show(
-            dir,
-            beforeSend: WindowsNative.allowForeground,
-          )
-        : await LinkForwardClient.forward(
-            dir,
-            text,
-            beforeSend: WindowsNative.allowForeground,
-          );
+        ? await LinkForwardClient.show(dir, beforeSend: allow)
+        : await LinkForwardClient.forward(dir, text, beforeSend: allow);
     if (!sent) {
       return;
     }
@@ -100,14 +102,23 @@ class OpenLinkService {
     exit(0);
   }
 
-  /// runApp 前调用：接原生交来的链接；Windows 上记下启动参数里的链接，开转交服务
+  /// runApp 前调用：接原生交来的链接；Windows、Linux 上记下启动参数里的链接，开转交服务
   Future<void> start(List<String> args) async {
-    if (_started || MultiWindow.isSecondary) {
+    if (_started || _relaying) {
+      return;
+    }
+    if (MultiWindow.isSecondary) {
+      // macOS 多开时每个窗口是一个实例，系统可能把链接、“又打开了程序”交给副窗口：转给主窗口
+      if (Platform.isMacOS) {
+        _relaying = true;
+        channel.setMethodCallHandler(_relayCall);
+      }
       return;
     }
     _started = true;
     channel.setMethodCallHandler(_onCall);
-    if (!Platform.isWindows) {
+    MultiWindow.onOpenFromWindow = _fromWindow;
+    if (!forwardsLaunch) {
       return;
     }
     var text = launchText(args);
@@ -115,9 +126,14 @@ class OpenLinkService {
       queue.add(text);
     }
     try {
+      // 没带链接又打开了一次程序：藏起来的窗口都显示出来，主窗口放到最前面，新进程直接退出。
+      // 以前只在窗口藏起来时接手，没藏时新进程要等约 15 秒（数据被占着）才退出，窗口也不出来
       var server = LinkForwardServer(
         _onForwarded,
-        onShow: () => QuickMute.instance.relaunched(),
+        onShow: () {
+          _showFromRelaunch();
+          return true;
+        },
       );
       await server.start((await getApplicationSupportDirectory()).path);
       _server = server;
@@ -130,6 +146,17 @@ class OpenLinkService {
 
   /// 主页第一帧出来以后调用：处理排着的链接，取原生在启动时收到的
   Future<void> markReady() async {
+    if (_relaying) {
+      try {
+        var list = await channel.invokeListMethod<String>("ready");
+        for (var text in list ?? const <String>[]) {
+          await _relay(text);
+        }
+      } catch (e) {
+        Log.logPrint(e);
+      }
+      return;
+    }
     if (!_started) {
       return;
     }
@@ -148,6 +175,11 @@ class OpenLinkService {
   }
 
   Future<Object?> _onCall(MethodCall call) async {
+    // macOS：一键静音藏起窗口后，用户在访达、启动台里又打开了程序（AppDelegate 的 reopen）
+    if (call.method == "show") {
+      _showFromRelaunch();
+      return true;
+    }
     var text = call.arguments;
     if (call.method != "open" || text is! String) {
       throw MissingPluginException();
@@ -156,14 +188,51 @@ class OpenLinkService {
     return true;
   }
 
-  /// 新启动的进程交来的：主窗口到最前面（最小化的还原）；一键静音藏起来的窗口都显示出来
-  void _onForwarded(String text) {
+  void _showFromRelaunch() {
     QuickMute.instance.relaunched();
     unawaited(windowManager
         .show()
         .then((_) => windowManager.focus())
         .catchError((Object e) => Log.logPrint(e)));
+  }
+
+  /// 新启动的进程交来的：主窗口到最前面（最小化的还原）；一键静音藏起来的窗口都显示出来
+  void _onForwarded(String text) {
+    _showFromRelaunch();
     queue.add(text);
+  }
+
+  /// 主窗口：副窗口转来的（[text] 为 null 是“又打开了程序”）
+  void _fromWindow(String? text) {
+    if (text == null) {
+      _showFromRelaunch();
+    } else {
+      _onForwarded(text);
+    }
+  }
+
+  /// 副窗口（macOS）：原生交来的转给主窗口。“又打开了程序”只在跟着主窗口藏着时转，
+  /// 平常是点了这个窗口的程序坞图标，交给系统照常处理
+  Future<Object?> _relayCall(MethodCall call) async {
+    if (call.method == "show") {
+      if (QuickMute.instance.hiddenByMain) {
+        await _relay(null);
+      }
+      return true;
+    }
+    var text = call.arguments;
+    if (call.method != "open" || text is! String) {
+      throw MissingPluginException();
+    }
+    await _relay(text);
+    return true;
+  }
+
+  Future<void> _relay(String? text) async {
+    var link = MultiWindow.link;
+    if (link == null || !await link.openInMain(text)) {
+      Log.w("打开链接：没能转给主窗口");
+    }
   }
 
   Future<void> _closeServer() async {

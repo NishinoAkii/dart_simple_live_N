@@ -9,7 +9,9 @@ import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_tv_app/app/controller/playback_settings.dart';
 import 'package:simple_live_tv_app/app/log.dart';
+import 'package:simple_live_tv_app/app/volume_boost.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 mixin PlayerMixin {
@@ -20,6 +22,8 @@ mixin PlayerMixin {
   late final player = Player(
     configuration: const PlayerConfiguration(
       title: "Simple Live Player",
+      // 至少要 warn：花屏检测（PictureGuard）要看解码出错、HLS 跳过分段的警告
+      logLevel: MPVLogLevel.warn,
       // bufferSize:
       //     // media-kit #549
       //     AppSettingsController.instance.playerBufferSize.value * 1024 * 1024,
@@ -29,6 +33,12 @@ mixin PlayerMixin {
   /// 初始化播放器并设置 ao 参数
   Future<void> initializePlayer() async {
     var pp = player.platform as NativePlayer;
+    // 音量增强；自定义输出时设音频输出驱动
+    await VolumeBoost.apply(player);
+    if (PlaybackSettings.instance.customPlayerOutput.value) {
+      await pp.setProperty(
+          'ao', PlaybackSettings.instance.audioOutputDriver.value);
+    }
 
     // media_kit 仓库更新导致的问题，临时解决办法
     if (Platform.isAndroid) {
@@ -39,7 +49,10 @@ mixin PlayerMixin {
   /// 视频控制器
   late final videoController = VideoController(
     player,
-    configuration: AppSettingsController.instance.playerCompatMode.value
+    // 播放器高级设置里自定义了 vo、hwdec 时用它们，否则照“兼容模式”“硬件解码”
+    configuration: PlaybackSettings.instance.customPlayerOutput.value
+        ? PlaybackSettings.instance.customVideoConfiguration()
+        : AppSettingsController.instance.playerCompatMode.value
         ? const VideoControllerConfiguration(
             vo: 'mediacodec_embed',
             hwdec: 'mediacodec',
@@ -253,6 +266,7 @@ class PlayerController extends BaseController
     });
     _logSubscription = player.stream.log.listen((event) {
       Log.d("播放器日志：$event");
+      onPlayerLog(event);
     });
     _widthSubscription = player.stream.width.listen((event) {
       Log.w(
@@ -281,6 +295,9 @@ class PlayerController extends BaseController
   void mediaEnd() {}
 
   void mediaError(String error) {}
+
+  /// mpv 的每一行日志（直播间用来检测花屏）
+  void onPlayerLog(PlayerLog event) {}
 
   @override
   void onClose() async {

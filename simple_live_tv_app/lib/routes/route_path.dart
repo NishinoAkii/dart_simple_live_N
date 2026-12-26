@@ -27,6 +27,12 @@ class RoutePath {
   /// 哔哩哔哩登录
   static const kBiliBiliQRLogin = "/bilibili/qr_login";
 
+  /// 斗鱼扫码登录
+  static const kDouyuQRLogin = "/douyu/qr_login";
+
+  /// YouTube 谷歌官方授权（设备码）
+  static const kYouTubeDeviceLogin = "/youtube/device_login";
+
   /// 设置
   static const kSettings = "/settings";
 

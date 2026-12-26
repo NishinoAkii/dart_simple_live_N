@@ -71,10 +71,12 @@ class _Peer {
 /// - 每个副窗口一个口令（[WindowToken]），放在请求头 [tokenHeader] 里，
 ///   按固定时间比较，副窗口关了口令就作废；
 /// - 浏览器发来的请求（带 Origin）一律不收；
-/// - 只有五个地址：`GET /ping` 看主窗口在不在，`POST /op` 交一条改动
+/// - 只有六个地址：`GET /ping` 看主窗口在不在，`POST /op` 交一条改动
 ///   （只收 [WindowChange] 列出的几种，内容不对回 400），
 ///   `POST /state` 报告这个窗口在看的直播间和位置（[WindowReport]，交给 [onReport]），
 ///   `POST /quickmute` 这个窗口里按了一键静音（交给 [onQuickMute]），
+///   `POST /open` 系统把链接或“又打开了程序”交给了这个窗口（macOS 多开时每个窗口是一个实例），
+///   转给主窗口（交给 [onOpen]），
 ///   `GET /wait` 等主窗口的指令（要它关掉时回 close，主窗口置顶变了时回 pin 或 unpin，
 ///   主窗口最小化、又出来了时回 minimize 或 restore，
 ///   “播放时使用登录账号”开、关时回 playlogin 或 noplaylogin，
@@ -112,6 +114,12 @@ class WindowServer {
 
   /// 一键静音现在开着没有：新开的副窗口一连上就静音
   bool Function()? quickMuteNow;
+
+  /// 副窗口转来的链接（[text]）；“又打开了程序”时 [text] 为 null
+  void Function(String? text)? onOpen;
+
+  /// 转来的链接超过这么长的不收（和原生拖进来的上限一样）
+  static const maxOpenText = 32 * 1024;
 
   HttpServer? _server;
   final List<_Peer> _peers = [];
@@ -277,6 +285,9 @@ class WindowServer {
       if (request.method == "POST" && path == "/quickmute") {
         return await _quickMute(request, response);
       }
+      if (request.method == "POST" && path == "/open") {
+        return await _open(request, response);
+      }
       await _reply(response, HttpStatus.notFound);
     } catch (_) {
       try {
@@ -354,6 +365,33 @@ class WindowServer {
       return _reply(response, HttpStatus.notFound);
     }
     handle();
+    await _reply(response, HttpStatus.ok, {"ok": true});
+  }
+
+  Future<void> _open(HttpRequest request, HttpResponse response) async {
+    var bytes = await _readBody(request, maxOpenText * 4 + 64);
+    if (bytes == null) {
+      return _reply(response, HttpStatus.requestEntityTooLarge);
+    }
+    String? text;
+    try {
+      var body = json.decode(utf8.decode(bytes));
+      if (body is! Map) {
+        throw const FormatException();
+      }
+      var value = body["text"];
+      if (value != null && (value is! String || value.length > maxOpenText)) {
+        throw const FormatException();
+      }
+      text = value as String?;
+    } on FormatException {
+      return _reply(response, HttpStatus.badRequest);
+    }
+    var handle = onOpen;
+    if (handle == null) {
+      return _reply(response, HttpStatus.notFound);
+    }
+    handle(text);
     await _reply(response, HttpStatus.ok, {"ok": true});
   }
 

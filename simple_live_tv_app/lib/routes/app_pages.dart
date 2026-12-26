@@ -3,6 +3,10 @@
 import 'package:get/get.dart';
 import 'package:simple_live_tv_app/modules/account/bilibili/qr_login_controller.dart';
 import 'package:simple_live_tv_app/modules/account/bilibili/qr_login_page.dart';
+import 'package:simple_live_tv_app/modules/account/douyu/scan_login_controller.dart';
+import 'package:simple_live_tv_app/modules/account/douyu/scan_login_page.dart';
+import 'package:simple_live_tv_app/modules/account/youtube/youtube_device_login_controller.dart';
+import 'package:simple_live_tv_app/modules/account/youtube/youtube_device_login_page.dart';
 import 'package:simple_live_tv_app/modules/agreement/agreement_page.dart';
 import 'package:simple_live_tv_app/modules/category/category_controller.dart';
 import 'package:simple_live_tv_app/modules/category/category_page.dart';
@@ -75,6 +79,22 @@ class AppPages {
       page: () => const BiliBiliQRLoginPage(),
       bindings: [
         BindingsBuilder.put(() => BiliBiliQRLoginController()),
+      ],
+    ),
+    // 斗鱼扫码登录
+    GetPage(
+      name: RoutePath.kDouyuQRLogin,
+      page: () => const DouyuScanLoginPage(),
+      bindings: [
+        BindingsBuilder.put(() => DouyuScanLoginController()),
+      ],
+    ),
+    // YouTube 设备码授权
+    GetPage(
+      name: RoutePath.kYouTubeDeviceLogin,
+      page: () => const YouTubeDeviceLoginPage(),
+      bindings: [
+        BindingsBuilder.put(() => YouTubeDeviceLoginController()),
       ],
     ),
     // 设置

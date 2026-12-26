@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:network_info_plus/network_info_plus.dart';
@@ -218,27 +220,32 @@ class SyncService extends GetxService {
     return ip ?? "";
   }
 
+  /// 局域网同步的各接口（测试里直接调用，不监听端口）
+  @visibleForTesting
+  shelf.Handler buildHandler() {
+    var serverRouter = Router();
+    serverRouter.get('/', _helloRequest);
+    serverRouter.get('/info', _infoRequest);
+    serverRouter.post('/sync/follow', _syncFollowUserReuqest);
+    serverRouter.post('/sync/tag', _syncFollowUserTagRequest);
+    serverRouter.post('/sync/history', _syncHistoryReuqest);
+    serverRouter.post('/sync/live_sources', _syncLiveSourcesRequest);
+    serverRouter.post('/sync/blocked_word', _syncBlockedWordReuqest);
+    serverRouter.post('/sync/chat_users', _syncChatUsersRequest);
+    serverRouter.post('/sync/watch_time', _syncWatchTimeRequest);
+    serverRouter.post('/sync/follow_meta', _syncFollowMetaRequest);
+    serverRouter.post('/sync/account/bilibili', _syncBiliAccountReuqest);
+    return const shelf.Pipeline()
+        .addMiddleware(decryptBodies)
+        .addHandler(serverRouter.call);
+  }
+
   /// 初始化HTTP服务
   void initServer() async {
     try {
-      var serverRouter = Router();
-      serverRouter.get('/', _helloRequest);
-      serverRouter.get('/info', _infoRequest);
-      serverRouter.post('/sync/follow', _syncFollowUserReuqest);
-      serverRouter.post('/sync/tag', _syncFollowUserTagRequest);
-      serverRouter.post('/sync/history', _syncHistoryReuqest);
-      serverRouter.post('/sync/live_sources', _syncLiveSourcesRequest);
-      serverRouter.post('/sync/blocked_word', _syncBlockedWordReuqest);
-      serverRouter.post('/sync/chat_users', _syncChatUsersRequest);
-      serverRouter.post('/sync/watch_time', _syncWatchTimeRequest);
-      serverRouter.post('/sync/follow_meta', _syncFollowMetaRequest);
-      serverRouter.post('/sync/account/bilibili', _syncBiliAccountReuqest);
-
       _lanCrypto = LanSyncCrypto();
       var server = await shelf_io.serve(
-        const shelf.Pipeline()
-            .addMiddleware(_decryptBodies)
-            .addHandler(serverRouter.call),
+        buildHandler(),
         InternetAddress.anyIPv4,
         httpPort,
       );
@@ -258,14 +265,45 @@ class SyncService extends GetxService {
     }
   }
 
-  /// 加密发来的内容先解开，后面各接口照常处理；官方版发来的明文直接放行
-  shelf.Handler _decryptBodies(shelf.Handler inner) {
+  /// 局域网发来的内容最多这么大（关注、记录很多时也远不到），超过的不收
+  static const int kMaxBodyBytes = 32 * 1024 * 1024;
+
+  /// 读请求内容，超过 [maxBytes] 时返回 null（不等读完，超过就停）
+  static Future<String?> readLimitedBody(
+    shelf.Request request, {
+    int maxBytes = kMaxBodyBytes,
+  }) async {
+    var length = request.contentLength;
+    if (length != null && length > maxBytes) {
+      return null;
+    }
+    var bytes = BytesBuilder(copy: false);
+    await for (var chunk in request.read()) {
+      bytes.add(chunk);
+      if (bytes.length > maxBytes) {
+        return null;
+      }
+    }
+    return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+  }
+
+  /// 加密发来的内容先解开，后面各接口照常处理；官方版发来的明文直接放行。
+  /// 内容过大的直接拒收（413）
+  @visibleForTesting
+  shelf.Handler decryptBodies(shelf.Handler inner) {
     return (shelf.Request request) async {
-      var crypto = _lanCrypto;
-      if (request.method != 'POST' || crypto == null) {
+      if (request.method != 'POST') {
         return inner(request);
       }
-      var body = await request.readAsString();
+      var body = await readLimitedBody(request);
+      if (body == null) {
+        Log.w("局域网同步：发来的内容超过 32 MB，不收");
+        return shelf.Response(413);
+      }
+      var crypto = _lanCrypto;
+      if (crypto == null) {
+        return inner(request.change(body: body));
+      }
       String? plain;
       try {
         plain = crypto.open(request.requestedUri.path, body);
@@ -328,11 +366,14 @@ class SyncService extends GetxService {
       // 是不支持直播源的旧版（没有 js=1）时保留本地直播源平台的关注
       var ext = request.requestedUri.queryParameters['ext'] == '1';
       var js = request.requestedUri.queryParameters['js'] == '1';
+      // 先全部解析，有一条不对时本机一条不动，返回错误
+      var users = [
+        for (var item in jsonBody as List) FollowUser.fromJson(item),
+      ];
       if (overlay == 1) {
         await SyncCompat.clearFollows(includeExt: ext, includeScripts: js);
       }
-      for (var item in jsonBody) {
-        var user = FollowUser.fromJson(item);
+      for (var user in users) {
         await DBService.instance.followBox.put(user.id, user);
       }
 
@@ -362,6 +403,10 @@ class SyncService extends GetxService {
       var jsonBody = json.decode(body);
       var ext = request.requestedUri.queryParameters['ext'] == '1';
       var js = request.requestedUri.queryParameters['js'] == '1';
+      // 同关注：先全部解析
+      var tags = [
+        for (var item in jsonBody as List) FollowUserTag.fromJson(item),
+      ];
       var extMembers = !ext
           ? SyncCompat.snapshotExtTagMembers()
           : js
@@ -370,8 +415,7 @@ class SyncService extends GetxService {
       if (overlay == 1) {
         await DBService.instance.tagBox.clear();
       }
-      for (var item in jsonBody) {
-        var tag = FollowUserTag.fromJson(item);
+      for (var tag in tags) {
         await DBService.instance.tagBox.put(tag.id, tag);
       }
       await SyncCompat.restoreExtTagMembers(extMembers);
@@ -400,11 +444,14 @@ class SyncService extends GetxService {
       var jsonBody = json.decode(body);
       var ext = request.requestedUri.queryParameters['ext'] == '1';
       var js = request.requestedUri.queryParameters['js'] == '1';
+      // 同关注：先全部解析
+      var histories = [
+        for (var item in jsonBody as List) History.fromJson(item),
+      ];
       if (overlay == 1) {
         await SyncCompat.clearHistories(includeExt: ext, includeScripts: js);
       }
-      for (var item in jsonBody) {
-        var history = History.fromJson(item);
+      for (var history in histories) {
         if (DBService.instance.historyBox.containsKey(history.id)) {
           var old = DBService.instance.historyBox.get(history.id);
           //如果本地的更新时间比较新，就不更新
@@ -473,8 +520,8 @@ class SyncService extends GetxService {
     }
   }
 
-  /// 同步直播源（仅本版本之间）：补上订阅，从地址安装本机没有的源。
-  /// 要联网下载，先回复再在后台安装，完成后在本机提示
+  /// 同步直播源（仅本版本之间）：本机没有的订阅和源列为待确认，不联网。
+  /// 先回复，再在后台整理，完成后在本机提示
   Future<shelf.Response> _syncLiveSourcesRequest(shelf.Request request) async {
     try {
       var jsonBody = json.decode(await request.readAsString());

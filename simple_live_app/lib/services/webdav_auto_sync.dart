@@ -93,7 +93,7 @@ enum WebDavPushResult {
   /// 上次同步之后本机没有变化
   nothingNew,
 
-  /// 云端更新（别的设备传的），不覆盖，下次启动时拉取
+  /// 云端更新（别的设备传的），或者本机还没合并过云端这一份：不覆盖，接着拉取
   remoteNewer,
 
   /// 本机的关注列表是空的而云端不是，不覆盖
@@ -167,7 +167,10 @@ class WebDavAutoSync {
     var localIsEmpty = host.guardFollows &&
         host.localFollowCount == 0 &&
         remote.backup.followCount > 0;
-    if (remote.time <= host.dataTime && !localIsEmpty) {
+    // 第一次连上（刚登录、云端原来没有存档）：本机还没合并过云端这一份，时间戳新也先拉取。
+    // 登录、看直播都会让本机时间戳变成现在，按“本机更新”会把云端的整份盖掉
+    var firstContact = host.syncedTime == 0 && remote.time < host.dataTime;
+    if (remote.time <= host.dataTime && !localIsEmpty && !firstContact) {
       host.syncedTime = remote.time;
       host.seenRemoteVersion = version;
       return remote.time == host.dataTime
@@ -199,7 +202,12 @@ class WebDavAutoSync {
     if (version == null || version != host.seenRemoteVersion) {
       var remote = await host.fetchRemote();
       if (remote != null) {
-        if (remote.time > stamp) {
+        // 还没和云端这一份对齐过（第一次连上时云端没有，之后别的设备先传了）：同样先拉取。
+        // 云端关注是空的除外，同 [pullIfNewer] 的“不覆盖本机”，这时照常上传
+        var remoteEmpty = host.guardFollows &&
+            remote.backup.followCount == 0 &&
+            host.localFollowCount > 0;
+        if (remote.time > stamp || (host.syncedTime == 0 && !remoteEmpty)) {
           return WebDavPushResult.remoteNewer;
         }
         if (host.guardFollows &&

@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 
 class Utils {
   static late PackageInfo packageInfo;
@@ -77,7 +78,7 @@ class Utils {
           TextButton(
             onPressed: (() => Get.back(result: false)),
             child: Text(
-              cancel.isEmpty ? "取消" : cancel,
+              cancel.isEmpty ? "取消".t : cancel,
               style: AppStyle.textStyleWhite,
             ),
           ),
@@ -85,7 +86,7 @@ class Utils {
             autofocus: true,
             onPressed: (() => Get.back(result: true)),
             child: Text(
-              confirm.isEmpty ? "确定" : confirm,
+              confirm.isEmpty ? "确定".t : confirm,
               style: AppStyle.textStyleWhite,
             ),
           ),
@@ -112,7 +113,7 @@ class Utils {
         actions: [
           TextButton(
             onPressed: (() => Get.back(result: true)),
-            child: Text(confirm.isEmpty ? "确定" : confirm),
+            child: Text(confirm.isEmpty ? "确定".t : confirm),
           ),
         ],
       ),
@@ -248,10 +249,26 @@ class Utils {
     return int.parse(num);
   }
 
-  static String onlineToString(int num) {
-    if (num >= 10000) {
-      return "${(num / 10000.0).toStringAsFixed(1)}万";
+  static String onlineToString(int num) => compactNumber(num);
+
+  /// 大数的简写（同手机版）。有“万”这个单位的语言（中文、日文等）写成 1.2万，单位用“万”的译文；
+  /// “万”译成了拉丁字母的语言（英文译成 K）写成 12.3K、1.2M。不到一万的原样。
+  /// [yi] 为 true 时一亿以上写成 1.2亿（别的语言 123.4M、1.2B）
+  static String compactNumber(num value, {bool yi = false}) {
+    if (value < 10000) {
+      return value is int ? value.toString() : value.round().toString();
     }
-    return num.toString();
+    var unit = "万".t;
+    if (unit.codeUnits.any((c) => c > 0x7f)) {
+      return yi && value >= 100000000
+          ? "${(value / 100000000.0).toStringAsFixed(1)}${"亿".t}"
+          : "${(value / 10000.0).toStringAsFixed(1)}$unit";
+    }
+    if (value >= 1000000000) {
+      return "${(value / 1000000000.0).toStringAsFixed(1)}B";
+    }
+    return value >= 1000000
+        ? "${(value / 1000000.0).toStringAsFixed(1)}M"
+        : "${(value / 1000.0).toStringAsFixed(1)}K";
   }
 }

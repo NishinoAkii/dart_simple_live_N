@@ -124,6 +124,26 @@ void main() {
       expect(presses, 1);
     });
 
+    test("macOS：系统交给副窗口的链接、“又打开了程序”转给主窗口；口令不对、太长的不收", () async {
+      var l = link(server.addPeer());
+      // 主窗口还没接
+      expect(await l.openInMain("simpleliven://open?x=1"), isFalse);
+      expect(l.online, isTrue);
+
+      var got = <String?>[];
+      server.onOpen = got.add;
+      expect(await l.openInMain("simpleliven://open?x=1"), isTrue);
+      expect(await l.openInMain(null), isTrue);
+      expect(got, ["simpleliven://open?x=1", null]);
+
+      expect(await l.openInMain("x" * (WindowServer.maxOpenText + 1)), isFalse);
+      expect(got, hasLength(2));
+
+      var stranger = link(WindowToken.generate());
+      expect(await stranger.openInMain("simpleliven://open?x=2"), isFalse);
+      expect(got, hasLength(2));
+    });
+
     test("主窗口开、关一键静音，藏起、显示所有窗口：副窗口都收到，没来得及取的只留最后一次", () async {
       var first = <String>[];
       var second = <String>[];

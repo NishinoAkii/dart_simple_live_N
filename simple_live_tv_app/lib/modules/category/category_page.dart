@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
 import 'package:simple_live_tv_app/widgets/highlight_widget.dart';
 import 'package:simple_live_tv_app/widgets/net_image.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
-import 'package:simple_live_tv_app/app/sites.dart';
 import 'package:simple_live_tv_app/modules/category/category_controller.dart';
 import 'package:simple_live_tv_app/widgets/app_scaffold.dart';
 import 'package:simple_live_tv_app/widgets/button/highlight_button.dart';
+import 'package:simple_live_tv_app/widgets/site_icon.dart';
 
 class CategoryPage extends GetView<CategoryController> {
   const CategoryPage({super.key});
@@ -27,7 +28,7 @@ class CategoryPage extends GetView<CategoryController> {
               HighlightButton(
                 focusNode: AppFocusNode(),
                 iconData: Icons.arrow_back,
-                text: "返回",
+                text: "返回".t,
                 autofocus: true,
                 onTap: () {
                   Get.back();
@@ -35,7 +36,7 @@ class CategoryPage extends GetView<CategoryController> {
               ),
               AppStyle.hGap32,
               Text(
-                "直播类目",
+                "直播类目".t,
                 style: AppStyle.titleStyleWhite.copyWith(
                   fontSize: 36.w,
                   fontWeight: FontWeight.bold,
@@ -72,15 +73,11 @@ class CategoryPage extends GetView<CategoryController> {
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 36.w,
-            children: Sites.supportSites
+            children: controller.sites
                 .map(
                   (e) => Obx(
                     () => HighlightButton(
-                      icon: Image.asset(
-                        e.logo,
-                        width: 48.w,
-                        height: 48.w,
-                      ),
+                      icon: SiteIcon(e, size: 48.w),
                       text: e.name,
                       selected: controller.siteId.value == e.id,
                       focusNode: AppFocusNode(),
@@ -192,7 +189,7 @@ class CategoryPage extends GetView<CategoryController> {
       borderRadius: AppStyle.radius16,
       child: Center(
         child: Text(
-          "显示全部",
+          "显示全部".t,
           maxLines: 1,
           textAlign: TextAlign.center,
           style: item.moreFocusNode.isFoucsed.value

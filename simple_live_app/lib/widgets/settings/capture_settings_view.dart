@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/capture/capture_controller.dart';
 import 'package:simple_live_app/app/capture/capture_settings.dart';
+import 'package:simple_live_app/app/folder_access.dart';
 import 'package:simple_live_app/app/capture/capture_storage.dart';
 import 'package:simple_live_app/app/capture/capture_widgets.dart';
 import 'package:simple_live_app/app/capture/native_capture.dart';
@@ -217,6 +218,8 @@ class _CaptureSettingsViewState extends State<CaptureSettingsView> {
     try {
       var dir = await FilePicker.platform.getDirectoryPath();
       if (dir != null && dir.isNotEmpty) {
+        // macOS：存书签，重新打开程序后还能写
+        await FolderAccess.remember(dir);
         settings.setSaveDir(dir);
       }
     } catch (e) {

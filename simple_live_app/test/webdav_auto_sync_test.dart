@@ -15,16 +15,20 @@ import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/webdav/webdav_client.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
+import 'package:simple_live_app/services/douyu_account_service.dart';
+import 'package:simple_live_app/services/kick_account_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/sync_backup_format.dart';
 import 'package:simple_live_app/services/webdav_archive.dart';
 import 'package:simple_live_app/services/sync_compat.dart';
 import 'package:simple_live_app/services/sync_vault.dart';
+import 'package:simple_live_app/services/twitch_account_service.dart';
 import 'package:simple_live_app/services/watch_time/watch_time_data.dart';
 import 'package:simple_live_app/services/watch_time/watch_time_service.dart';
 import 'package:simple_live_app/services/webdav_addresses.dart';
 import 'package:simple_live_app/services/webdav_auto_sync.dart';
 import 'package:simple_live_app/services/webdav_sync_service.dart';
+import 'package:simple_live_app/services/youtube_account_service.dart';
 
 SyncBackupFormat backupWith({int? time, int follows = 1}) => SyncBackupFormat({
       SyncBackupFormat.followsFile: {
@@ -810,6 +814,261 @@ void mobileFlowTests() {
     await service.pullIfNewer();
   });
 
+  test('别的设备传了更新的：不覆盖，接着拉下来，不等下次启动', () async {
+    await service.enable();
+    await DBService.instance.addFollow(follow('1'));
+    await waitFor(() => service.dataTime > 0, '时间戳更新');
+    await service.pushIfNewer();
+    await waitFor(() => service.syncedTime == service.dataTime, '对齐');
+    // 本机又改了一次还没传，这时别的设备传了更新的存档
+    await DBService.instance.addFollow(follow('2'));
+    await waitFor(() => service.dataTime > service.syncedTime, '待上传');
+    var newer = service.dataTime + 60000;
+    var theirs = zip({
+      SyncBackupFormat.followsFile: {
+        'data': [follow('1').toJson(), follow('9').toJson()],
+        'ext': [],
+      },
+      SyncBackupFormat.settingsFile: {
+        'data': <String, dynamic>{},
+        'ext': <String, dynamic>{},
+        SyncBackupFormat.dataTimeKey: newer,
+      },
+    });
+    files[backupPath] = theirs;
+    await service.pushIfNewer();
+    await waitFor(() => service.syncedTime == newer, '拉取');
+    expect(DBService.instance.followBox.containsKey('douyu_9'), isTrue);
+    expect(identical(files[backupPath], theirs), isTrue);
+    await service.pullIfNewer();
+  });
+
+  test('登录、切换地址时记下用过的地址不算本机改动；改备注照常算', () async {
+    var before = service.dataTime;
+    await WebDavAddressBook.use('http://192.168.9.9:8090');
+    await Future.delayed(const Duration(milliseconds: 50));
+    expect(service.dataTime, before);
+    expect(
+      WebDavAddressBook.visible().map((e) => e.uri),
+      contains('http://192.168.9.9:8090'),
+    );
+    await WebDavAddressBook.setNote('http://192.168.9.9:8090', '家里');
+    await waitFor(() => service.dataTime > before, '改备注算改动');
+  });
+
+  // 恢复后账号有变时要重新读各平台账号
+  void putAccountServices() {
+    Get.put(DouyuAccountService());
+    Get.put(TwitchAccountService());
+    Get.put(KickAccountService());
+    Get.put(YouTubeAccountService());
+  }
+
+  group('存档里没有整份设置（电视等首次上传）', () {
+    setUp(putAccountServices);
+
+    // 云端还没有设置：设置文件的 data 是 null，只有加密的账号
+    Future<void> uploadAccountsOnly() async {
+      var time = DateTime.now().millisecondsSinceEpoch + 60000;
+      files[backupPath] = zip({
+        SyncBackupFormat.followsFile: {'data': [], 'ext': [], 'scripts': []},
+        SyncBackupFormat.settingsFile: {
+          'data': null,
+          'scripts': <String, dynamic>{},
+          SyncBackupFormat.liveSourcesKey: <String, dynamic>{},
+          SyncBackupFormat.dataTimeKey: time,
+          SyncVault.extraKey: SyncVault.seal(
+            {LocalStorageService.kTwitchToken: 'cloud-twitch'},
+            (await SyncVault.keyFor('u', 'p'))!,
+            SyncVault.webDavContext(time),
+          ),
+        },
+      });
+    }
+
+    Future<void> localSettings() async {
+      await storage.setValue(LocalStorageService.kDanmuSize, 20.0);
+      await storage.setValue(LocalStorageService.kTwitchToken, 'local-twitch');
+      await storage.setValue(LocalStorageService.kKickToken, 'local-kick');
+    }
+
+    void expectOnlyAccountsMerged() {
+      expect(storage.getValue(LocalStorageService.kDanmuSize, 0.0), 20.0);
+      expect(
+        storage.getValue(LocalStorageService.kKickToken, ''),
+        'local-kick',
+      );
+      expect(
+        storage.getValue(LocalStorageService.kTwitchToken, ''),
+        'cloud-twitch',
+      );
+      expect(TwitchAccountService.instance.token, 'cloud-twitch');
+      expect(storage.getValue(LocalStorageService.kWebDAVUser, ''), 'u');
+    }
+
+    test('手动恢复：只合并账号，别的设置不动', () async {
+      await localSettings();
+      await uploadAccountsOnly();
+      var warning = await service.recoverNow(DAVClient(
+        storage.getValue(LocalStorageService.kWebDAVUri, ''),
+        'u',
+        'p',
+      ));
+      expect(warning, isNull);
+      expectOnlyAccountsMerged();
+    });
+
+    test('自动同步开着“同步设置”：同样只合并账号', () async {
+      await storage.setValue(LocalStorageService.kWebDAVAutoSyncSettings, true);
+      await localSettings();
+      await uploadAccountsOnly();
+      expect(await service.enable(), WebDavPullResult.pulled);
+      expectOnlyAccountsMerged();
+    });
+  });
+
+  group('本机关掉的分类：上传时用云端原有的', () {
+    const offOptions = [
+      WebDavSyncOptions.follows,
+      WebDavSyncOptions.histories,
+      WebDavSyncOptions.blockWord,
+      WebDavSyncOptions.platformAccounts,
+      WebDavSyncOptions.liveSources,
+    ];
+    const cloudSources = {
+      'subscriptions': ['https://example.com/sub.json'],
+      'sources': [],
+    };
+
+    setUp(putAccountServices);
+
+    History history(String id) => History(
+          id: 'douyu_$id',
+          roomId: id,
+          siteId: 'douyu',
+          userName: id,
+          face: '',
+          updateTime: DateTime(2026),
+        );
+
+    // 别的设备同步上来的存档
+    Future<int> cloudArchive({required int time}) async {
+      files[backupPath] = zip({
+        SyncBackupFormat.followsFile: {
+          'data': [follow('cloud').toJson()],
+          'ext': [],
+          'scripts': [],
+        },
+        SyncBackupFormat.historiesFile: {
+          'data': [history('cloud').toJson()],
+          'ext': [],
+          'scripts': [],
+        },
+        SyncBackupFormat.blockedWordFile: {
+          'data': ['云端词'],
+        },
+        SyncBackupFormat.settingsFile: {
+          'data': {LocalStorageService.kDanmuSize: 99.0},
+          'ext': <String, dynamic>{},
+          'scripts': <String, dynamic>{},
+          SyncBackupFormat.liveSourcesKey: cloudSources,
+          SyncBackupFormat.dataTimeKey: time,
+          SyncVault.extraKey: SyncVault.seal(
+            {LocalStorageService.kTwitchToken: 'cloud-twitch'},
+            (await SyncVault.keyFor('u', 'p'))!,
+            SyncVault.webDavContext(time),
+          ),
+        },
+      });
+      return time;
+    }
+
+    Future<void> localData() async {
+      await DBService.instance.addFollow(follow('local'));
+      await DBService.instance.addOrUpdateHistory(history('local'));
+      AppSettingsController.instance.addShieldList('本机词');
+      await storage.setValue(LocalStorageService.kTwitchToken, 'local-twitch');
+      await storage.setValue(LocalStorageService.kKickToken, 'local-kick');
+      await storage.setValue(LocalStorageService.kDanmuSize, 20.0);
+    }
+
+    List ids(String file) =>
+        remote().mainList(file).map((e) => e['id']).toList();
+
+    Future<Map<String, dynamic>?> cloudAccounts() {
+      var backup = remote();
+      return SyncVault.open(
+        backup.extraMap(SyncBackupFormat.settingsFile, SyncVault.extraKey)!,
+        user: 'u',
+        password: 'p',
+        context: SyncVault.webDavContext(backup.dataTime!),
+      );
+    }
+
+    DAVClient client() => DAVClient(
+          storage.getValue(LocalStorageService.kWebDAVUri, ''),
+          'u',
+          'p',
+        );
+
+    test('手动上传：关掉的分类留着云端的，开着的用本机的', () async {
+      await localData();
+      await cloudArchive(time: 1000);
+      for (var name in offOptions) {
+        WebDavSyncOptions.set(name, false);
+      }
+      await service.uploadNow(client());
+      expect(ids(SyncBackupFormat.followsFile), ['douyu_cloud']);
+      expect(ids(SyncBackupFormat.historiesFile), ['douyu_cloud']);
+      expect(remote().mainList(SyncBackupFormat.blockedWordFile), ['云端词']);
+      expect(
+        remote().liveSources(SyncBackupFormat.settingsFile),
+        cloudSources,
+      );
+      // 账号：云端有的用云端的，云端没有的也不传本机的
+      var accounts = (await cloudAccounts())!;
+      expect(accounts[LocalStorageService.kTwitchToken], 'cloud-twitch');
+      expect(accounts.containsKey(LocalStorageService.kKickToken), isFalse);
+      // 设置不是分类，照旧用本机的；时间戳是这次的
+      expect(
+        (remote().main(SyncBackupFormat.settingsFile)
+            as Map)[LocalStorageService.kDanmuSize],
+        20.0,
+      );
+      expect(remote().dataTime, service.dataTime);
+
+      // 都开着：用本机的
+      for (var name in offOptions) {
+        WebDavSyncOptions.set(name, true);
+      }
+      await service.uploadNow(client());
+      expect(ids(SyncBackupFormat.followsFile), ['douyu_local']);
+      expect(remote().mainList(SyncBackupFormat.blockedWordFile), ['本机词']);
+      expect(
+        (await cloudAccounts())![LocalStorageService.kKickToken],
+        'local-kick',
+      );
+    });
+
+    test('自动上传：关掉关注同步的设备不拿本机的关注盖掉云端的', () async {
+      WebDavSyncOptions.set(WebDavSyncOptions.follows, false);
+      await DBService.instance.addFollow(follow('local'));
+      await waitFor(() => service.dataTime > 0, '时间戳更新');
+      var time = await cloudArchive(time: service.dataTime - 60000);
+      // 第一次连上：先拉取（关注不收），对齐云端
+      expect(await service.enable(), WebDavPullResult.pulled);
+      expect(service.syncedTime, time);
+      expect(DBService.instance.followBox.containsKey('douyu_local'), isTrue);
+      // 本机再改，传上去：关注还是云端的
+      await DBService.instance.addFollow(follow('local2'));
+      await waitFor(() => service.dataTime > service.syncedTime, '待上传');
+      await service.pushIfNewer();
+      await waitFor(() => service.syncedTime == service.dataTime, '上传');
+      expect(remote().dataTime, service.dataTime);
+      expect(ids(SyncBackupFormat.followsFile), ['douyu_cloud']);
+    });
+  });
+
   test('关掉开关后不再上传', () async {
     await service.enable();
     await service.disable();
@@ -856,6 +1115,7 @@ void main() {
     test('本机更新：不拉取，退出时上传', () async {
       var host = FakeHost(
         dataTime: 300,
+        syncedTime: 100,
         remote: WebDavRemoteArchive(backupWith(), 200),
       );
       var sync = WebDavAutoSync(host);
@@ -901,6 +1161,36 @@ void main() {
       host.localFollowCount = 2;
       expect(host.dataTime, greaterThan(200));
       expect(await sync.pushIfNewer(), WebDavPushResult.uploaded);
+    });
+
+    test('第一次连上（没和云端对齐过）：本机时间戳新也先拉取，不盖掉云端', () async {
+      // 刚登录：登录、看直播都会让本机时间戳变成现在
+      var host = FakeHost(
+        dataTime: 300,
+        remote: WebDavRemoteArchive(backupWith(follows: 2), 200),
+      )
+        ..keepsLocal = true
+        ..version = 'v1';
+      var sync = WebDavAutoSync(host);
+      expect(await sync.pullIfNewer(), WebDavPullResult.pulled);
+      expect(host.order, ['safety', 'restore']);
+      expect(host.syncedTime, 200);
+      expect(host.seenRemoteVersion, 'v1');
+      // 合并后本机还有云端没有的（刚看的记录）：再传上去
+      expect(host.dataTime, greaterThan(200));
+      expect(await sync.pushIfNewer(), WebDavPushResult.uploaded);
+    });
+
+    test('第一次连上、云端关注是空的：照旧不覆盖本机，之后照常上传', () async {
+      var host = FakeHost(
+        dataTime: 300,
+        remote: WebDavRemoteArchive(backupWith(follows: 0), 200),
+      );
+      var sync = WebDavAutoSync(host);
+      expect(await sync.pullIfNewer(), WebDavPullResult.remoteEmpty);
+      expect(host.restored, 0);
+      expect(await sync.pushIfNewer(), WebDavPushResult.uploaded);
+      expect(host.syncedTime, 300);
     });
 
     test('云端没有存档：退出时上传；本机也什么都没有时不传', () async {
@@ -1004,6 +1294,19 @@ void main() {
       );
       expect(host.order, isEmpty);
       expect(host.syncedTime, 200);
+    });
+
+    test('还没和云端这一份对齐过（连上时云端没有，之后别的设备先传了）：不覆盖', () async {
+      var host = FakeHost(
+        dataTime: 300,
+        remote: WebDavRemoteArchive(backupWith(), 200),
+      );
+      expect(
+        await WebDavAutoSync(host).pushIfNewer(),
+        WebDavPushResult.remoteNewer,
+      );
+      expect(host.order, isEmpty);
+      expect(host.syncedTime, 0);
     });
 
     test('本机的关注列表是空的、云端不是：不覆盖', () async {
@@ -1245,6 +1548,38 @@ void main() {
           isFalse,
         );
       }
+    });
+
+    test('关掉账号同步的设备上传：这几项用云端的；云端的解不开时只能用本机的', () {
+      var local = {
+        LocalStorageService.kTwitchToken: 'mine',
+        LocalStorageService.kKickToken: 'mine',
+        LocalStorageService.kBilibiliCookie: 'bili',
+        'SomeOtherToken': 'x',
+      };
+      var cloud = {
+        LocalStorageService.kTwitchToken: 'cloud',
+        LocalStorageService.kBilibiliCookie: 'cloud-bili',
+      };
+      expect(
+        WebDavArchive.keepCloudAccounts(local, cloud,
+            syncAccounts: false, syncBilibili: true),
+        {
+          LocalStorageService.kTwitchToken: 'cloud',
+          LocalStorageService.kBilibiliCookie: 'bili',
+          'SomeOtherToken': 'x',
+        },
+      );
+      expect(
+        WebDavArchive.keepCloudAccounts(local, cloud,
+            syncAccounts: true, syncBilibili: false),
+        {...local, LocalStorageService.kBilibiliCookie: 'cloud-bili'},
+      );
+      expect(
+        WebDavArchive.keepCloudAccounts(local, null,
+            syncAccounts: false, syncBilibili: false),
+        local,
+      );
     });
 
     test('本机专用的项不算存档变化，账号算', () {

@@ -138,16 +138,16 @@ class LiveSourceSettingsController extends GetxController {
     );
   }
 
-  /// 下载、解析（订阅有签名时校验签名）后给用户看权限，同意了才安装
-  Future<void> _installWithConfirm(
+  /// 下载、解析（订阅有签名时校验签名）后给用户看权限，同意了才安装。返回装好的源，没装时为 null
+  Future<LiveSourceInfo?> _installWithConfirm(
     String loadingText,
     Future<LiveSourcePlan> Function() prepare,
   ) async {
     var plan = await _run(loadingText, prepare, failure: "安装失败".t);
     if (plan == null || !await LiveSourcePermissionDialog.show(plan)) {
-      return;
+      return null;
     }
-    await _run(
+    return await _run(
       "正在安装".t,
       () => service.applyPlan(plan, confirmed: true),
       success: (info) => "已安装 {name} {version}".tf({"name": info.name, "version": info.version}),
@@ -184,6 +184,32 @@ class LiveSourceSettingsController extends GetxController {
       () => service.prepareInstallFromUrl(entry.url),
     );
   }
+
+  // ---- 待确认（同步收到的订阅和源） ----
+
+  /// 和手动添加订阅一样（读取 index.json，有签名时记下公钥），添加后移出待确认
+  Future<void> addPendingSubscription(LiveSourcePendingSubscription entry) =>
+      addSubscription(entry.url);
+
+  /// 忽略：从待确认里去掉，不添加
+  void ignorePendingSubscription(LiveSourcePendingSubscription entry) =>
+      service.removePendingSubscription(entry.url);
+
+  /// 和通过链接安装一样：下载后给用户看权限，同意了再装。
+  /// 地址里实际是别的 key 时，装好后这一项也去掉（确认框里显示的是实际装的源）
+  Future<void> installPending(LiveSourceSyncEntry entry) async {
+    var info = await _installWithConfirm(
+      "正在下载 {name}".tf({"name": entry.displayName}),
+      () => service.prepareInstallFromUrl(entry.url),
+    );
+    if (info != null) {
+      service.removePending(entry.key);
+    }
+  }
+
+  /// 忽略：从待确认里去掉，不安装
+  void ignorePending(LiveSourceSyncEntry entry) =>
+      service.removePending(entry.key);
 
   // ---- 已安装 ----
 

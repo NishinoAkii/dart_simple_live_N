@@ -129,7 +129,7 @@ class SyncDeviceController extends BaseController {
     }
   }
 
-  /// 把本机的订阅和已安装的源（地址）发给对方，对方补上没有的，不会删除
+  /// 把本机的订阅和已安装的源（地址）发给对方，对方把没有的列为待确认，不会删除
   void syncLiveSources() async {
     if (!peerSupportsLiveSources) {
       SmartDialog.showToast("对方设备不支持同步直播源".t);
@@ -146,7 +146,7 @@ class SyncDeviceController extends BaseController {
     try {
       SmartDialog.showLoading(msg: "同步中...".t);
       await request.syncLiveSources(client, json.encode(data));
-      SmartDialog.showToast("已发送直播源，对方正在安装".t);
+      SmartDialog.showToast("已发送直播源，对方确认后安装".t);
     } catch (e) {
       SmartDialog.showToast("同步失败：{e}".tf({"e": e}));
       Log.logPrint(e);

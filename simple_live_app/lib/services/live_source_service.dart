@@ -48,6 +48,14 @@ class LiveSourceService extends GetxService {
   /// 上次检查到的可更新的源（设置页显示“更新到 x.y.z”）
   final updates = <LiveSourceIndexEntry>[].obs;
 
+  /// 局域网、WebDAV 同步收到的、本机还没装的源：不自动安装（局域网里谁都能发，直播源是会运行的脚本），
+  /// 列在直播源订阅页里，用户看过权限、确认后再装。只存在内存里，重启后清空
+  final pendingSources = <LiveSourceSyncEntry>[].obs;
+
+  /// 同步收到的、本机没有的订阅：同样不自动添加（添加时会请求这个地址、记下它的公钥，
+  /// 之后还会从它检查更新），确认后走手动添加的同一条路。只存在内存里，重启后清空
+  final pendingSubscriptions = <LiveSourcePendingSubscription>[].obs;
+
   StreamSubscription<void>? _changes;
   Timer? _refreshTimer;
 
@@ -144,6 +152,9 @@ class LiveSourceService extends GetxService {
       return site == null ||
           compareLiveSourceVersion(e.version, site.info.version) <= 0;
     });
+    // 已经装上的（从订阅、链接装的也算）、已经添加的订阅不再列为待确认
+    pendingSources.removeWhere((e) => list.any((s) => s.info.key == e.key));
+    pendingSubscriptions.removeWhere((e) => subs.contains(e.url));
     Sites.setScriptSites(list);
     if (Get.isRegistered<AppSettingsController>()) {
       AppSettingsController.instance.appendSiteSort(platforms.map((e) => e.id));
@@ -327,6 +338,7 @@ class LiveSourceService extends GetxService {
     bool confirmed = false,
   }) async {
     var info = await _requireManager().applyPlan(plan, confirmed: confirmed);
+    removePending(info.key);
     updates.removeWhere(
       (e) =>
           e.key == info.key &&
@@ -400,6 +412,7 @@ class LiveSourceService extends GetxService {
 
   Future<void> addSubscription(String url) async {
     await _requireManager().addSubscription(url.trim());
+    removePendingSubscription(url.trim());
     reload();
   }
 
@@ -506,8 +519,14 @@ class LiveSourceService extends GetxService {
 
   /// 同步备份里的直播源：订阅地址与已安装的源（只有地址，不含脚本内容）
   Map<String, dynamic> exportSyncData() {
+    var names = <String, String>{};
+    for (var url in subscriptions) {
+      var name = subscriptionName(url) ?? "";
+      if (name.isNotEmpty) names[url] = name;
+    }
     return LiveSourceSyncData(
       subscriptions: subscriptions.toList(),
+      subscriptionNames: names,
       sources: sites
           .map((e) => LiveSourceSyncEntry(
                 key: e.info.key,
@@ -519,50 +538,63 @@ class LiveSourceService extends GetxService {
     ).toJson();
   }
 
-  /// 恢复直播源：补上没有的订阅，再从地址安装本机没有的源。
+  /// 从待确认里去掉（用户忽略，或已经装好）
+  void removePending(String key) =>
+      pendingSources.removeWhere((e) => e.key == key);
+
+  /// 从待确认的订阅里去掉（用户忽略，或已经添加）
+  void removePendingSubscription(String url) =>
+      pendingSubscriptions.removeWhere((e) => e.url == url);
+
+  /// 恢复直播源：本机没有的订阅记为待确认（[pendingSubscriptions]），不请求、不记公钥；
+  /// 本机没有的源记为待确认（[pendingSources]），不下载、不安装。
   /// 本机路径（file:///）在别的设备上没有意义，跳过
   Future<LiveSourceRestoreResult> restoreSyncData(Map data) async {
     var result = LiveSourceRestoreResult();
-    var m = manager;
-    if (m == null || !available.value) {
+    if (manager == null || !available.value) {
       result.unavailable = true;
       return result;
     }
     var sync = LiveSourceSyncData.fromJson(data);
-    var subs = List.of(subscriptions);
     for (var url in sync.subscriptions) {
-      if (!isFetchableUrl(url) || subs.contains(url)) {
+      // 本机已有的订阅照旧跳过
+      if (!isFetchableUrl(url) || subscriptions.contains(url)) {
         continue;
       }
-      try {
-        await m.addSubscription(url);
-        subs.add(url);
-        result.subscriptions++;
-      } catch (e) {
-        Log.logPrint("恢复直播源订阅失败：$url $e");
-        result.failed.add(url);
+      var entry = LiveSourcePendingSubscription(
+        url: url,
+        name: sync.subscriptionNames[url] ?? "",
+      );
+      var index = pendingSubscriptions.indexWhere((e) => e.url == url);
+      if (index < 0) {
+        pendingSubscriptions.add(entry);
+      } else {
+        // 同一个订阅只列一次，名称用最近收到的
+        pendingSubscriptions[index] = entry;
       }
+      result.pendingSubscriptions++;
     }
+    var pendingKeys = <String>{};
     for (var source in sync.sources) {
+      // 本机已装的不动，更新照旧走检查更新
       if (siteOf(source.key) != null) {
         continue;
       }
       if (!isFetchableUrl(source.url)) {
-        result.skipped.add(source.name.isEmpty ? source.key : source.name);
+        result.skipped.add(source.displayName);
         continue;
       }
-      try {
-        var plan = await m.prepareInstallFromUrl(source.url);
-        // 替换内置平台的修正不跟着备份自动装：要用户自己在直播源设置里看过、确认
-        if (plan.next.isOverride) {
-          result.overrides.add(source.name.isEmpty ? source.key : source.name);
-          continue;
-        }
-        await m.applyPlan(plan, confirmed: true);
-        result.installed++;
-      } catch (e) {
-        Log.logPrint("恢复直播源失败：${source.key} $e");
-        result.failed.add(source.name.isEmpty ? source.key : source.name);
+      // 替换内置平台的修正也一样列为待确认：确认时权限里写明替换了什么，
+      // 没签名的照旧装不上（开发者选项放开时除外）
+      var index = pendingSources.indexWhere((e) => e.key == source.key);
+      if (index < 0) {
+        pendingSources.add(source);
+      } else {
+        // 同一个源只列一次，用最近收到的地址和版本
+        pendingSources[index] = source;
+      }
+      if (pendingKeys.add(source.key)) {
+        result.pending++;
       }
     }
     reload();
@@ -644,6 +676,9 @@ class LiveSourceSyncEntry {
     );
   }
 
+  /// 给用户看的名称：没有名称时用 key
+  String get displayName => name.isEmpty ? key : name;
+
   Map<String, dynamic> toJson() => {
         "key": key,
         "name": name,
@@ -655,14 +690,19 @@ class LiveSourceSyncEntry {
 /// 同步备份里的直播源部分（只在本版本之间同步，官方版不读取）
 class LiveSourceSyncData {
   final List<String> subscriptions;
+
+  /// 订阅地址 → 发送方设备上的名称（只用来在待确认里显示；旧版本没有这一项）
+  final Map<String, String> subscriptionNames;
   final List<LiveSourceSyncEntry> sources;
   const LiveSourceSyncData({
     this.subscriptions = const [],
+    this.subscriptionNames = const {},
     this.sources = const [],
   });
 
   factory LiveSourceSyncData.fromJson(Map json) {
     var subs = json["subscriptions"];
+    var names = json["subscriptionNames"];
     var sources = json["sources"];
     return LiveSourceSyncData(
       subscriptions: subs is List
@@ -672,6 +712,13 @@ class LiveSourceSyncData {
               .toSet()
               .toList()
           : const [],
+      subscriptionNames: names is Map
+          ? {
+              for (var e in names.entries)
+                if (e.value is String && (e.value as String).trim().isNotEmpty)
+                  e.key.toString().trim(): (e.value as String).trim(),
+            }
+          : const {},
       sources: sources is List
           ? sources
               .map(LiveSourceSyncEntry.fromJson)
@@ -685,8 +732,19 @@ class LiveSourceSyncData {
 
   Map<String, dynamic> toJson() => {
         "subscriptions": subscriptions,
+        if (subscriptionNames.isNotEmpty)
+          "subscriptionNames": subscriptionNames,
         "sources": sources.map((e) => e.toJson()).toList(),
       };
+}
+
+/// 同步收到、待确认的订阅
+class LiveSourcePendingSubscription {
+  final String url;
+
+  /// 发送方设备上的名称，没有时为空（只用来显示，添加时以 index.json 里的为准）
+  final String name;
+  const LiveSourcePendingSubscription({required this.url, this.name = ""});
 }
 
 class LiveSourceRestoreResult {
@@ -694,6 +752,12 @@ class LiveSourceRestoreResult {
   bool unavailable = false;
   int subscriptions = 0;
   int installed = 0;
+
+  /// 记为待确认、要用户在直播源订阅页里确认安装的源
+  int pending = 0;
+
+  /// 记为待确认、要用户确认添加的订阅
+  int pendingSubscriptions = 0;
 
   /// 安装失败的源或订阅
   final List<String> failed = [];
@@ -711,6 +775,14 @@ class LiveSourceRestoreResult {
     var parts = <String>[
       if (subscriptions > 0) "添加了 {subscriptions} 个订阅".tf({"subscriptions": subscriptions}),
       if (installed > 0) "安装了 {installed} 个直播源".tf({"installed": installed}),
+      // 待确认的订阅和源合成一句，只说一次在哪里确认
+      if (pendingSubscriptions > 0 && pending > 0)
+        "{subscriptions} 个订阅、{sources} 个直播源待确认，可在“我的 → 直播源订阅”中确认"
+            .tf({"subscriptions": pendingSubscriptions, "sources": pending})
+      else if (pendingSubscriptions > 0)
+        "{count} 个订阅待确认，可在“我的 → 直播源订阅”中添加".tf({"count": pendingSubscriptions})
+      else if (pending > 0)
+        "{pending} 个待确认，可在“我的 → 直播源订阅”中安装".tf({"pending": pending}),
       if (failed.isNotEmpty) "{failedCount} 个安装失败".tf({"failedCount": failed.length}),
       if (skipped.isNotEmpty) "{skippedCount} 个是本机文件安装的，需要手动安装".tf({"skippedCount": skipped.length}),
       if (overrides.isNotEmpty) "{overridesCount} 个会替换内置平台，需要手动安装".tf({"overridesCount": overrides.length}),

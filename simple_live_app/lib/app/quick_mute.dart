@@ -61,6 +61,20 @@ class AppQuickMuteWindows implements QuickMuteWindows {
   Future<void> hide() async {
     try {
       await windowManager.hide();
+      // macOS：程序坞里也不显示（MainFlutterWindow.swift 的 setDockHidden）
+      await _setDockHidden(true);
+    } catch (e) {
+      Log.logPrint(e);
+    }
+  }
+
+  static Future<void> _setDockHidden(bool hidden) async {
+    if (!Platform.isMacOS) {
+      return;
+    }
+    try {
+      await DesktopShortcuts.channel
+          .invokeMethod("setDockHidden", {"hidden": hidden});
     } catch (e) {
       Log.logPrint(e);
     }
@@ -69,6 +83,7 @@ class AppQuickMuteWindows implements QuickMuteWindows {
   @override
   Future<void> show({required bool front}) async {
     try {
+      await _setDockHidden(false);
       if (front) {
         await windowManager.show();
         // 最小化着的也还原，放到最前面
@@ -281,14 +296,21 @@ class QuickMute {
   }
 
   /// 副窗口：主窗口说所有窗口藏起来、显示出来（显示时不拿焦点，主窗口在最前面）
-  void followHidden(bool hidden) =>
-      unawaited(hidden ? _windows.hide() : _windows.show(front: false));
+  void followHidden(bool hidden) {
+    _hiddenByMain = hidden;
+    unawaited(hidden ? _windows.hide() : _windows.show(front: false));
+  }
+
+  bool _hiddenByMain = false;
+
+  /// 副窗口：现在跟着主窗口藏着（macOS 上又打开了程序时，转给主窗口显示所有窗口）
+  bool get hiddenByMain => _hiddenByMain;
 
   /// 藏起来以后的 [hotKeyTime] 里，在别的程序里按这个键也能显示出来
   Future<void> _armHotKey(int round) async {
     var key =
         DesktopShortcuts.instance.bindings.value[ShortcutAction.quickMute];
-    var vk = key == null ? null : ShortcutKeys.windowsVirtualKey(key);
+    var vk = key == null ? null : ShortcutKeys.hotKeyCode(key);
     if (vk == null) {
       Log.w("一键静音：这个键不能用作全局热键，重新打开程序即可显示窗口");
       return;
@@ -318,7 +340,7 @@ class QuickMute {
     await _windows.unregisterHotKey();
   }
 
-  /// Windows：藏起窗口以后按了全局热键
+  /// 藏起窗口以后按了全局热键
   void onHotKey() => unawaited(showAll());
 
   /// 主窗口：又打开了一次程序。窗口藏着时都显示出来，返回 true

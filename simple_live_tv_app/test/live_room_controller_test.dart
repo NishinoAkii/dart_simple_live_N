@@ -15,6 +15,10 @@ class _FakePlayer implements Player {
   final calls = <Symbol>[];
   Completer<void>? stopping;
 
+  /// 不是 mpv：设网络参数（StreamTuning）时跳过
+  @override
+  PlatformPlayer? get platform => null;
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
     calls.add(invocation.memberName);
@@ -55,8 +59,10 @@ class _TestController extends LiveRoomController {
   @override
   void setLoading(bool loading) => pageLoadding.value = loading;
 
+  final toasts = <String>[];
+
   @override
-  void toast(String text) {}
+  void toast(String text) => toasts.add(text);
 
   @override
   void onRoomLoaded(LiveRoomDetail room) {}
@@ -146,5 +152,66 @@ void main() {
     await pumpEventQueue();
     expect(next.rooms, ["2"]);
     expect(controller.pageLoadding.value, isTrue);
+  });
+
+  /// 三条线路、在播的控制器，从第 [start] 条打开
+  Future<_TestController> threeLines(int start) async {
+    var controller = _TestController(site("a", _PendingLive()));
+    controller.liveStatus.value = true;
+    controller.playUrls.value = [
+      "https://cdn.test/1",
+      "https://cdn.test/2",
+      "https://cdn.test/3",
+    ];
+    controller.currentLineIndex = start;
+    controller.setPlayer();
+    await pumpEventQueue();
+    return controller;
+  }
+
+  test("还没播起来的线路打不开：直接换下一条，不重连；播起来以后说一句", () async {
+    var controller = await threeLines(1);
+    expect(controller.fakePlayer.calls, contains(#open));
+    controller.mediaError("Failed to open https://cdn.test/2.");
+    expect(controller.currentLineIndex, 2);
+    expect(controller.recovering, isFalse);
+    // 列表里的下一条 mpv 自己接着播
+    expect(controller.fakePlayer.calls, isNot(contains(#jump)));
+    // 最后一条也打不开：mpv 停下，跳到前面还没试过的第 1 条
+    controller.mediaError("Failed to open https://cdn.test/3.");
+    await pumpEventQueue();
+    expect(controller.currentLineIndex, 0);
+    expect(controller.fakePlayer.calls, contains(#jump));
+    expect(controller.recovering, isFalse);
+    controller.noteLineBuffering(true);
+    controller.noteLineBuffering(false);
+    expect(controller.lineMemory.lastPlayed, 0);
+    expect(controller.lineMemory.bad, {1, 2});
+    expect(controller.toasts, ["线路2、3 无法播放，已换到线路1"]);
+    // 播起来以后断的：照原来重新取地址
+    controller.mediaError("Failed to open https://cdn.test/1.");
+    expect(controller.recovering, isTrue);
+  });
+
+  test("线路都打不开：交给断流重连", () async {
+    var controller = await threeLines(0);
+    controller.mediaError("Failed to open https://cdn.test/1.");
+    controller.mediaError("Failed to open https://cdn.test/2.");
+    expect(controller.recovering, isFalse);
+    controller.mediaError("Failed to open https://cdn.test/3.");
+    expect(controller.recovering, isTrue);
+  });
+
+  test("暂停中：断流、出错都不重连，不换线路", () async {
+    var controller = await threeLines(0);
+    await controller.pauseLive();
+    expect(controller.livePause.paused.value, isTrue);
+    expect(controller.fakePlayer.calls, contains(#pause));
+    controller.mediaEnd();
+    controller.mediaError("Failed to open https://cdn.test/1.");
+    await pumpEventQueue();
+    expect(controller.recovering, isFalse);
+    expect(controller.currentLineIndex, 0);
+    expect(controller.toasts, isEmpty);
   });
 }

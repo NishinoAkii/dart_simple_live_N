@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_app/app/linux_web_login.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/account/web_cookie_login_page.dart';
@@ -38,12 +39,13 @@ class YouTubeAccountController extends GetxController {
   /// 每次开始、取消授权或离开页面时加一，旧的轮询据此停止
   int _flowSeq = 0;
 
-  /// 是否可以使用网页登录（需要系统 WebView）
+  /// 是否可以使用网页登录（需要系统 WebView；Linux 要装了 WebKitGTK）
   bool get supportWebLogin =>
       Platform.isAndroid ||
       Platform.isIOS ||
       Platform.isMacOS ||
-      Platform.isWindows;
+      Platform.isWindows ||
+      LinuxWebLogin.available;
 
   static String errorText(Object e) => e is CoreError ? e.message : "$e";
 

@@ -158,7 +158,7 @@ class SyncClientRequest {
     }
   }
 
-  /// 直播源（仅本版本之间）：对方补上订阅，从地址安装没有的源
+  /// 直播源（仅本版本之间）：对方把没有的订阅和源列为待确认
   Future<bool> syncLiveSources(SyncClinet client, dynamic body) async {
     var data = await _post(
       client,

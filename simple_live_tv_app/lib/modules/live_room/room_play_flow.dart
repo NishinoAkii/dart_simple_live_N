@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_tv_app/app/log.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
+import 'package:simple_live_tv_app/modules/live_room/player/line_failover.dart';
 
 /// 直播间读信息、取清晰度、取播放地址（不含播放器，测试里换成假的站点）。
 ///
@@ -13,7 +15,9 @@ import 'package:simple_live_tv_app/app/sites.dart';
 ///   没取到（出错、没有地址）时原来的照旧播，提示一句
 /// - 连着换清晰度时只用最后一次的结果
 /// - 平台给的不是选的那一档时显示实际给的，并说明原因
-/// - 线路都断了时重新读直播间信息、清晰度和地址（有的平台地址只能用一次）
+/// - 线路都断了时重新读直播间信息、清晰度和地址（有的平台地址只能用一次）；
+///   重连从上次播起来的那条线路开始，打不开过的排在最后（[lineMemory]）
+/// - 暂停时（[playbackPaused]）断流不重连
 mixin RoomPlayFlow {
   /// 当前平台
   Site get site;
@@ -38,6 +42,19 @@ mixin RoomPlayFlow {
 
   /// 播放第 [index] 条线路
   void changePlayLine(int index);
+
+  /// 暂停中：断流不重连，也不算失败（继续时重新拉流）
+  bool get playbackPaused => false;
+
+  /// 进直播间时选哪一档（可以换成“记住上次”）
+  int pickInitialQuality(List<LivePlayQuality> list) =>
+      pickByLevel(list, qualityLevel);
+
+  /// 这个直播间（这一档）各条线路的情况，见 line_failover.dart
+  final LineMemory lineMemory = LineMemory();
+
+  /// 线路记的是哪个直播间的哪一档
+  String get lineKey => "${site.id}|$roomId|$_pickedName";
 
   Rx<LiveRoomDetail?> detail = Rx<LiveRoomDetail?>(null);
   var liveStatus = false.obs;
@@ -96,8 +113,21 @@ mixin RoomPlayFlow {
   bool _recovering = false;
   int _recoverTries = 0;
 
+  /// 暂停、手动换线路时加一：进行中的重连作废
+  int _recoverEpoch = 0;
+
   /// 正在断流重连
   bool get recovering => _recovering;
+
+  /// 重连次数已用完（等手动刷新、换清晰度或播出画面）
+  bool get recoverExhausted => _recoverTries >= kMaxRecoverTries;
+
+  /// 进行中的重连作废，次数重新计（暂停、手动换线路时）
+  void cancelRecovery() {
+    _recoverEpoch++;
+    _recovering = false;
+    _recoverTries = 0;
+  }
 
   /// 第 [attempt] 次重新读取前等多久（测试里改短）
   Duration recoverDelay(int attempt) => Duration(seconds: 2 << (attempt - 1));
@@ -137,6 +167,7 @@ mixin RoomPlayFlow {
     _manualRequest = 0;
     _pickedName = "";
     _servedNotice = null;
+    lineMemory.clear();
     // 新直播间读不到信息时不显示上一个的标题、主播
     detail.value = null;
     liveStatus.value = false;
@@ -154,6 +185,8 @@ mixin RoomPlayFlow {
     var generation = ++_roomGeneration;
     // 原来的重连作废（它结束时不再改这个标记）
     _recovering = false;
+    // 重新读取（刷新）：之前哪条线路打不开不再算
+    lineMemory.clear();
     var site = this.site;
     var roomId = this.roomId;
     bool stale() => isClosed || generation != _roomGeneration;
@@ -197,7 +230,7 @@ mixin RoomPlayFlow {
     } catch (e) {
       Log.logPrint(e);
       if (!stale()) {
-        toast("无法读取播放清晰度");
+        toast("无法读取播放清晰度".t);
       }
       return;
     }
@@ -205,10 +238,10 @@ mixin RoomPlayFlow {
       return;
     }
     if (list.isEmpty) {
-      toast("无法读取播放清晰度");
+      toast("无法读取播放清晰度".t);
       return;
     }
-    var index = pickByLevel(list, qualityLevel);
+    var index = pickInitialQuality(list);
     if (playUrls.isEmpty) {
       // 还没有在播的：先列出清晰度、标上要的一档，取不到地址时可以换别的
       qualites.value = list;
@@ -222,6 +255,7 @@ mixin RoomPlayFlow {
 
   /// 取第 [index] 档的地址并播放，成功返回 true。[list] 不为空时从它里面取，
   /// 成功后清晰度列表换成它；[manual] 是用户自己点的；[quiet] 时失败不提示。
+  /// 从第 [line] 条线路开始播；第 [recoverAttempt] 次断流重连时按 [lineMemory] 选线路
   ///
   /// 地址取到后清晰度的序号、名字、线路一起换。没取到时原来的照旧播，名字不变
   Future<bool> openQuality(
@@ -229,6 +263,8 @@ mixin RoomPlayFlow {
     List<LivePlayQuality>? list,
     bool manual = false,
     bool quiet = false,
+    int? line,
+    int? recoverAttempt,
   }) async {
     var from = list ?? qualites.toList();
     var room = detail.value;
@@ -252,7 +288,7 @@ mixin RoomPlayFlow {
     } catch (e) {
       Log.logPrint(e);
       if (!stale() && !quiet) {
-        toast("无法读取播放地址");
+        toast("无法读取播放地址".t);
       }
       return false;
     } finally {
@@ -267,7 +303,7 @@ mixin RoomPlayFlow {
     }
     if (playUrl.urls.isEmpty) {
       if (!quiet) {
-        toast("无法读取播放地址");
+        toast("无法读取播放地址".t);
       }
       return false;
     }
@@ -279,8 +315,73 @@ mixin RoomPlayFlow {
     // 取到了地址：直播在播（断流时显示的未开播去掉）
     liveStatus.value = true;
     applyPlayUrl(playUrl, quality, manual: manual);
-    changePlayLine(0);
+    // 自己换了清晰度：之前哪条线路打不开不再算
+    if (manual) {
+      lineMemory.clear();
+    }
+    lineMemory.useFor(lineKey);
+    var count = playUrl.urls.length;
+    var start = line ??
+        (recoverAttempt == null ? 0 : lineMemory.pick(recoverAttempt, count));
+    changePlayLine(start < 0 || start >= count ? 0 : start);
     return true;
+  }
+
+  /// 重新读直播间信息、清晰度和地址，按选的那一档（按名字找）从第 [line] 条线路打开
+  /// （继续播放时：暂停久了可能已经下播，有的平台的地址只能用一次）。
+  ///
+  /// 返回 false 表示这个直播间这次没读到（交给断流重连）；已下播（显示未开播）、
+  /// 换了直播间、中间换好了清晰度、[cancelled] 时返回 true
+  Future<bool> reopenCurrent({
+    int line = 0,
+    bool Function()? cancelled,
+  }) async {
+    if (detail.value == null) {
+      return true;
+    }
+    var generation = _roomGeneration;
+    var applied = _applied;
+    var site = this.site;
+    var roomId = this.roomId;
+    bool stale() =>
+        isClosed ||
+        generation != _roomGeneration ||
+        applied != _applied ||
+        (cancelled?.call() ?? false);
+    try {
+      var room = await site.liveSite.getRoomDetail(roomId: roomId);
+      if (stale()) {
+        return true;
+      }
+      if (!room.status && !room.isRecord) {
+        detail.value = room;
+        liveStatus.value = false;
+        return true;
+      }
+      var list = await site.liveSite.getPlayQualites(detail: room);
+      if (stale()) {
+        return true;
+      }
+      if (list.isEmpty) {
+        return false;
+      }
+      await _waitManual();
+      if (stale()) {
+        return true;
+      }
+      detail.value = room;
+      var index = list.indexWhere((e) => e.quality == _pickedName);
+      if (index < 0) {
+        index = pickByLevel(list, qualityLevel);
+      }
+      if (await openQuality(index, list: list, quiet: true, line: line)) {
+        return true;
+      }
+      return stale();
+    } catch (e) {
+      Log.logPrint(e);
+      return stale();
+    }
   }
 
   /// 用上取到的地址：线路、请求头、清晰度的名字。[asked] 是请求的那一档。
@@ -305,10 +406,15 @@ mixin RoomPlayFlow {
       _servedNotice = null;
       return;
     }
-    var note = playUrl.servedNote?.trim() ?? "";
+    // 说明是核心库、直播源给的：有译文的换成当前语言
+    var note = (playUrl.servedNote?.trim() ?? "").t;
     var text = note.isEmpty
-        ? "实际播放的是「$served」，平台没有提供「${asked.quality}」"
-        : "实际播放的是「$served」：$note";
+        ? "实际播放的是「{served}」，平台没有提供「{asked}」".tf({
+            "served": qualityName(served),
+            "asked": qualityName(asked.quality),
+          })
+        : "实际播放的是「{served}」：{note}"
+            .tf({"served": qualityName(served), "note": note});
     var notice = "${site.id}|$roomId|${asked.quality}|$served";
     if (manual || notice != _servedNotice) {
       _servedNotice = notice;
@@ -326,21 +432,27 @@ mixin RoomPlayFlow {
   ///
   /// 换了直播间、中间换清晰度成功时停下；换清晰度失败时接着重连
   Future<void> recoverPlayback(void Function() giveUp) async {
-    if (_recovering) {
+    // 暂停期间断流不重连，也不算失败
+    if (_recovering || playbackPaused) {
       return;
     }
     _recovering = true;
     var generation = _roomGeneration;
     var applied = _applied;
+    var epoch = _recoverEpoch;
     var site = this.site;
     var roomId = this.roomId;
     bool stale() =>
-        isClosed || generation != _roomGeneration || applied != _applied;
+        isClosed ||
+        generation != _roomGeneration ||
+        applied != _applied ||
+        epoch != _recoverEpoch;
     try {
       while (_recoverTries < kMaxRecoverTries) {
         _recoverTries++;
         Log.d("断流，重新读取地址（$_recoverTries/$kMaxRecoverTries）");
-        toast("正在重新连接（$_recoverTries/$kMaxRecoverTries）");
+        toast("正在重新连接（{attempt}/{max}）"
+            .tf({"attempt": _recoverTries, "max": kMaxRecoverTries}));
         await Future.delayed(recoverDelay(_recoverTries));
         // 用户正在换清晰度：等它的结果，成功了就不用重连
         await _waitManual();
@@ -384,7 +496,13 @@ mixin RoomPlayFlow {
         if (index < 0) {
           index = pickByLevel(list, qualityLevel);
         }
-        if (await openQuality(index, list: list, quiet: true)) {
+        // 连着断时轮换线路：从上次播起来的那条开始，打不开过的排在最后
+        if (await openQuality(
+          index,
+          list: list,
+          quiet: true,
+          recoverAttempt: _recoverTries,
+        )) {
           return;
         }
         if (stale()) {
@@ -394,7 +512,7 @@ mixin RoomPlayFlow {
       // 每次 continue 前都查过 stale()，到这里时仍是这个直播间的这次重连
       giveUp();
     } finally {
-      if (generation == _roomGeneration) {
+      if (generation == _roomGeneration && epoch == _recoverEpoch) {
         _recovering = false;
       }
     }

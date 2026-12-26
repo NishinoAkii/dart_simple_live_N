@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
+import 'package:simple_live_app/app/folder_access.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/obs_bridge/obs_bridge_service.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
@@ -213,6 +214,8 @@ class _ObsBridgeSettingsState extends State<ObsBridgeSettings> {
     try {
       var dir = await FilePicker.platform.getDirectoryPath();
       if (dir != null && dir.isNotEmpty) {
+        // macOS：存书签，重新打开程序后还能写
+        await FolderAccess.remember(dir);
         service.setRecordDir(dir);
       }
     } catch (e) {

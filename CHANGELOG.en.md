@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.29.0 (12904)
+
+### New
+
+- On Linux the app adds itself to the application menu on first start and opens share links. It updates itself and can go back to the previous version.
+- Linux and macOS now support multiple windows, mute and minimize (with a restore shortcut, X11 only on Linux), and dropping links into the window.
+- On Linux, web login works when WebKitGTK is installed, touch-swiping on the left side of the video changes the screen brightness, and you can choose the GPU.
+
+### Improved
+
+- Super Chat and gift cards on the video can be swiped away to the side; taps and vertical swipes still go to the video (#6).
+- On Linux, a missing libmpv now shows how to install it instead of closing, and the interface prefers the system's Chinese fonts.
+- On Linux and macOS the device key is kept in the system keychain (Linux needs secret-tool).
+- On macOS, a capture or recorded danmaku folder you picked stays writable after the app is reopened.
+- Subscriptions and live sources received through LAN or WebDAV sync are no longer added automatically. They wait for confirmation on the Live source subscriptions page; live sources are installed after you review their permissions.
+
+### Android TV
+
+- Twitch, Kick and YouTube are now on TV. They are hidden by default; turn them on in Settings → Interface → Platform (#7). You can also play Kick streamers' past broadcasts and clips.
+- New ExoPlayer playback engine for TVs that play sound without picture or keep stalling (#4). The usual player stays the default. The app switches to ExoPlayer when the picture stays black, decoding keeps failing or playback stalls repeatedly, and returns to the usual player at the next start. You can also choose an engine in Settings.
+- Automatic recovery from playback problems: on a corrupted picture the app reloads the stream, then tries another line, then software decoding. A frozen picture triggers a reconnect, a line that fails to open is skipped, and the app remembers the line that works.
+- New: pause (the remote's play/pause key), manual refresh, volume boost, video info, catch-up speed, sleep timer, a "remember last" quality option and advanced player settings. Auto pause in the background now has an on/off switch.
+- The TV shows Super Chats and gift cards; hide them with the 0 key or from the menu. Danmaku can show emotes, release at an even pace, drop repeats, wait a set delay per platform, and use a chosen font weight and top/bottom margins. New read-only chat panel, gifts and rankings, viewer count and voice room view.
+- You can view and remove blocked words and blocked users on the TV, and set danmaku options per room and per platform.
+- WebDAV sync and live source subscriptions. Fill in the server address, account and subscription URL from a phone by scanning a QR code on the TV; live sources also sync over the local network. Subscriptions and live sources received by sync are added only after you confirm them on the TV.
+- Local network sync is now encrypted and also carries follow tags, notes, watch time and blocked users. New Douyu QR login and YouTube device-code sign-in (after setting credentials); the TV stores accounts encrypted.
+- Filter follows by status or tag, group them by platform, tag, or status, sort them several ways, pick a display style, and search by name (pinyin included). When a followed streamer with live alerts enabled goes live, a notice appears in the top-right corner; press the menu key to switch to that room.
+- Watch time statistics. History shows the cover, title and category, and you can delete single entries. Search keeps a history, opens a room number directly and also looks through follows and history.
+- Interface in Simplified Chinese, Traditional Chinese and English; translations for other languages can be downloaded.
+- In-app updates and a debug log; download the log on a phone by scanning a QR code.
+
+### Fixed
+
+- Restoring a WebDAV archive without settings no longer resets local settings to defaults; only accounts are merged.
+- WebDAV auto sync pulls the cloud archive first on the first connection. A newer cloud archive is pulled first rather than overwritten. Signing in or switching addresses no longer counts as a local change.
+- Sync categories turned off on this device keep their existing cloud content on upload.
+- LAN sync rejects data over 32 MB. In overwrite mode, invalid data leaves local data unchanged.
+- Fixed an error when choosing the heaviest danmaku font weight; that option has been removed.
+- Fixed accounts not being saved after the device key file was damaged. The damaged file is kept as device.key.bad.
+- Douyu login renewal saves newly issued credentials, and older synced credentials no longer overwrite newer local ones.
+- Fixed a "sync failed" message when a phone sent follows to the TV over the local network.
+- Fixed memory growing steadily on TV while danmaku was shown for a long time.
+
 ## 1.28.6 (12817)
 
 ### New

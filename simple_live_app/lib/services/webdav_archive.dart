@@ -38,6 +38,9 @@ class WebDavSyncOptions {
 
   static bool isOn(String name) => !_off.contains(name);
 
+  /// 有没有关掉的分类（有时上传前要读云端的存档，见 [WebDavCloudCopy]）
+  static bool get anyOff => _off.isNotEmpty;
+
   static void set(String name, bool on) {
     var off = _off;
     if (on) {
@@ -55,6 +58,54 @@ class WebDavSyncOptions {
       .getValue(LocalStorageService.kWebDAVAutoSyncSettings, false);
 }
 
+/// 上传前读到的云端存档。本机关掉同步的分类（[WebDavSyncOptions]），上传时用云端原有的
+/// 那一份，不拿本机的盖掉别的设备同步的内容（见 [WebDavArchive.build]）
+class WebDavCloudCopy {
+  final SyncBackupFormat backup;
+
+  /// 云端存档里的账号（加密的已解开，旧存档里明文的也算）。
+  /// 有加密的账号却解不开（各设备的 WebDAV 密码不同）时为 null，这时只能用本机的
+  final Map<String, dynamic>? accounts;
+
+  const WebDavCloudCopy(this.backup, this.accounts);
+
+  static Future<WebDavCloudCopy> open(
+    SyncBackupFormat backup, {
+    required String user,
+    required String password,
+  }) async {
+    const settingsFile = SyncBackupFormat.settingsFile;
+    var accounts = <String, dynamic>{};
+    // 官方版和旧版的存档里账号是明文
+    for (var source in [
+      backup.main(settingsFile),
+      backup.extMap(settingsFile, 'settings'),
+    ]) {
+      if (source is Map) {
+        accounts.addAll(SyncVault.split(source).$2);
+      }
+    }
+    var bili = backup.main(SyncBackupFormat.bilibiliAccountFile);
+    if (bili is Map && (bili['cookie'] ?? '').toString().isNotEmpty) {
+      accounts[LocalStorageService.kBilibiliCookie] = bili['cookie'].toString();
+    }
+    var vault = backup.extraMap(settingsFile, SyncVault.extraKey);
+    if (vault != null) {
+      var opened = await SyncVault.open(
+        vault,
+        user: user,
+        password: password,
+        context: SyncVault.webDavContext(backup.dataTime ?? 0),
+      );
+      if (opened == null) {
+        return WebDavCloudCopy(backup, null);
+      }
+      accounts.addAll(opened);
+    }
+    return WebDavCloudCopy(backup, accounts);
+  }
+}
+
 /// WebDAV 备份的打包和恢复
 class WebDavArchive {
   // 备份所有数据
@@ -65,8 +116,16 @@ class WebDavArchive {
   // 账号加密后放进设置文件的 vault，明文部分里没有账号和 WebDAV 密码（见 SyncVault）；
   // [key] 为空（WebDAV 没有密码）时不放账号。
   //
+  // [cloud] 是上传前读到的云端存档：本机关掉同步的分类用云端原有的，云端没有这一份时
+  // 照旧用本机的。云端存档来自官方版或旧版（没有直播源一项，格式不全）时不用它，
+  // 不然别的设备恢复时会按新格式清掉本机的数据。
+  //
   // 全程在内存里，不写临时文件
-  static List<int> build(int dataTime, {SyncVaultKey? key}) {
+  static List<int> build(
+    int dataTime, {
+    SyncVaultKey? key,
+    WebDavCloudCopy? cloud,
+  }) {
     final archive = Archive();
     var kept = savedUnknownExtras();
     void write(String name, Map<String, dynamic> content) {
@@ -78,59 +137,93 @@ class WebDavArchive {
       archive.addFile(ArchiveFile(name, bytes.length, bytes));
     }
 
+    const settingsFile = SyncBackupFormat.settingsFile;
+    var cloudSources =
+        cloud?.backup.extraMap(settingsFile, SyncBackupFormat.liveSourcesKey);
+    var keep = cloudSources != null ? cloud : null;
+    bool keepCloud(String option) =>
+        keep != null && !WebDavSyncOptions.isOn(option);
+    // 关掉同步的分类：云端有这个文件就原样留着
+    Map<String, dynamic>? cloudFile(String option, String name) =>
+        keepCloud(option) && keep!.backup.has(name)
+            ? Map<String, dynamic>.from(keep.backup.files[name] as Map)
+            : null;
+
     // 直播源平台（js:xxx）的数据都放在 scripts 里，不放进 ext：
     // 还不支持直播源的本版本旧版读 ext 时遇到不认识的平台会出错
     // follows
     var follows = DBService.instance.getFollowList();
     write(
       SyncBackupFormat.followsFile,
-      SyncBackupFormat.pack(
-        SyncCompat.upstreamFollows(follows).map((e) => e.toJson()).toList(),
-        SyncCompat.extFollows(follows).map((e) => e.toJson()).toList(),
-        {
-          SyncBackupFormat.scriptsKey:
-              SyncCompat.scriptFollows(follows).map((e) => e.toJson()).toList(),
-          if (FollowMetaService.maybe case var meta?)
-            SyncBackupFormat.followMetaKey: meta.exportSync(),
-        },
-      ),
+      cloudFile(WebDavSyncOptions.follows, SyncBackupFormat.followsFile) ??
+          SyncBackupFormat.pack(
+            SyncCompat.upstreamFollows(follows).map((e) => e.toJson()).toList(),
+            SyncCompat.extFollows(follows).map((e) => e.toJson()).toList(),
+            {
+              SyncBackupFormat.scriptsKey: SyncCompat.scriptFollows(follows)
+                  .map((e) => e.toJson())
+                  .toList(),
+              if (FollowMetaService.maybe case var meta?)
+                SyncBackupFormat.followMetaKey: meta.exportSync(),
+            },
+          ),
     );
     // 用户自定义标签：data 去掉新平台关注，ext 为完整标签（直播源平台的关注除外）
     var tags = DBService.instance.getFollowTagList();
     write(
       SyncBackupFormat.tagsFile,
-      SyncBackupFormat.pack(
-        SyncCompat.upstreamTags(tags).map((e) => e.toJson()).toList(),
-        SyncCompat.extTags(tags).map((e) => e.toJson()).toList(),
-        {
-          SyncBackupFormat.scriptsKey: SyncCompat.scriptTagMembers(tags),
-        },
-      ),
+      cloudFile(WebDavSyncOptions.follows, SyncBackupFormat.tagsFile) ??
+          SyncBackupFormat.pack(
+            SyncCompat.upstreamTags(tags).map((e) => e.toJson()).toList(),
+            SyncCompat.extTags(tags).map((e) => e.toJson()).toList(),
+            {
+              SyncBackupFormat.scriptsKey: SyncCompat.scriptTagMembers(tags),
+            },
+          ),
     );
     // histories
     var histories = DBService.instance.getHistores();
     write(
       SyncBackupFormat.historiesFile,
-      SyncBackupFormat.pack(
-        SyncCompat.upstreamHistories(histories).map((e) => e.toJson()).toList(),
-        SyncCompat.extHistories(histories).map((e) => e.toJson()).toList(),
-        {
-          SyncBackupFormat.scriptsKey: SyncCompat.scriptHistories(histories)
-              .map((e) => e.toJson())
-              .toList(),
-          if (WatchTimeService.maybeInstance case var watchTime?)
-            SyncBackupFormat.watchTimeKey: watchTime.exportSync(),
-        },
-      ),
+      cloudFile(WebDavSyncOptions.histories, SyncBackupFormat.historiesFile) ??
+          SyncBackupFormat.pack(
+            SyncCompat.upstreamHistories(histories)
+                .map((e) => e.toJson())
+                .toList(),
+            SyncCompat.extHistories(histories).map((e) => e.toJson()).toList(),
+            {
+              SyncBackupFormat.scriptsKey: SyncCompat.scriptHistories(histories)
+                  .map((e) => e.toJson())
+                  .toList(),
+              if (WatchTimeService.maybeInstance case var watchTime?)
+                SyncBackupFormat.watchTimeKey: watchTime.exportSync(),
+            },
+          ),
     );
     // blocked_word：data 是全局的关键词（开着直播间单独设置时也不用那个直播间的）；
     // ext 是本版本的永久屏蔽的人和备注，官方版和旧版只读 data
+    var chatUsers = ChatUsersService.maybeInstance?.exportSync();
+    var blocked = cloudFile(
+      WebDavSyncOptions.blockWord,
+      SyncBackupFormat.blockedWordFile,
+    );
+    if (blocked != null && chatUsers != null) {
+      // 关键词和永久屏蔽的人用云端的；备注不归这一项管，用本机的
+      var people = blocked[SyncBackupFormat.extKey];
+      var blocks = people is Map ? people[ChatUsersService.kBlocks] : null;
+      blocked[SyncBackupFormat.extKey] = <String, dynamic>{
+        for (var entry in chatUsers.entries)
+          if (entry.key != ChatUsersService.kBlocks) entry.key: entry.value,
+        if (blocks is List) ChatUsersService.kBlocks: blocks,
+      };
+    }
     write(
       SyncBackupFormat.blockedWordFile,
-      SyncBackupFormat.pack(
-        AppSettingsController.instance.globalShieldList,
-        ChatUsersService.maybeInstance?.exportSync(),
-      ),
+      blocked ??
+          SyncBackupFormat.pack(
+            AppSettingsController.instance.globalShieldList,
+            chatUsers,
+          ),
     );
     // 哔哩哔哩账号不再单独放一个文件，Cookie 和其它账号一起加密进设置文件。
     // 官方版和旧版找不到这个文件时保留本机登录
@@ -143,16 +236,29 @@ class WebDavArchive {
     if (bilibili.isNotEmpty) {
       accounts[LocalStorageService.kBilibiliCookie] = bilibili;
     }
+    // 云端没有整份设置（电视等首次上传时）就没什么可留的：照旧用本机的，
+    // 不然这几项不在存档里，别的设备手动恢复时会被清掉
+    if (keep != null && keep.backup.main(settingsFile) is Map) {
+      accounts = keepCloudAccounts(
+        accounts,
+        keep.accounts,
+        syncAccounts: !keepCloud(WebDavSyncOptions.platformAccounts),
+        syncBilibili: !keepCloud(WebDavSyncOptions.bilibiliAccount),
+      );
+    }
+    var liveSources =
+        keepCloud(WebDavSyncOptions.liveSources) ? cloudSources : null;
     write(
-      SyncBackupFormat.settingsFile,
+      settingsFile,
       SyncBackupFormat.pack(
         SyncCompat.upstreamSettings(settings),
         SyncCompat.extSettings(settings),
         {
           SyncBackupFormat.scriptsKey: SyncCompat.scriptSettings(settings),
-          SyncBackupFormat.liveSourcesKey: LiveSourceService.registered
-              ? LiveSourceService.instance.exportSyncData()
-              : const LiveSourceSyncData().toJson(),
+          SyncBackupFormat.liveSourcesKey: liveSources ??
+              (LiveSourceService.registered
+                  ? LiveSourceService.instance.exportSyncData()
+                  : const LiveSourceSyncData().toJson()),
           SyncBackupFormat.dataTimeKey: dataTime,
           if (I18n.exportSync() case var languages when languages.isNotEmpty)
             SyncBackupFormat.languagesKey: languages,
@@ -227,6 +333,31 @@ class WebDavArchive {
     } catch (_) {
       return const {};
     }
+  }
+
+
+  /// 本机关掉账号的同步：加密的账号里这几项用云端存档里的，云端没有的也不传本机的。
+  /// 新平台账号和抖音 Cookie 按 [syncAccounts]、哔哩哔哩按 [syncBilibili]（同自动同步恢复）。
+  /// 云端的账号解不开（[cloudAccounts] 为 null）时只能用本机的
+  static Map<String, dynamic> keepCloudAccounts(
+    Map<String, dynamic> accounts,
+    Map<String, dynamic>? cloudAccounts, {
+    required bool syncAccounts,
+    required bool syncBilibili,
+  }) {
+    if (cloudAccounts == null) {
+      return accounts;
+    }
+    bool fromCloud(String key) => key == LocalStorageService.kBilibiliCookie
+        ? !syncBilibili
+        : !syncAccounts && SyncCompat.autoAccountKeys.contains(key);
+    return {
+      for (var entry in accounts.entries)
+        if (!fromCloud(entry.key)) entry.key: entry.value,
+      for (var entry in cloudAccounts.entries)
+        if (fromCloud(entry.key) && entry.value != null && entry.value != "")
+          entry.key: entry.value,
+    };
   }
 
   /// 恢复备份，兼容官方版、早期单独扩展文件与同文件 ext 三种格式。
@@ -481,8 +612,26 @@ class WebDavArchive {
         );
         SyncCompat.reloadAccounts();
       });
+    } else if (backup.extraMap(settingsFile, SyncVault.accountsOnlyKey)
+        case var accounts?
+        when source.extraValue(settingsFile, SyncVault.accountsOnlyKey) ==
+            null) {
+      // 设置文件的 data 不是 Map（别的设备首次上传、还没有设置时）：存档里没有整份设置，
+      // 只合并解开的账号，别的设置不动。手动恢复、自动同步时也同步设置都一样
+      await step('设置'.t, () async {
+        var changed = await SyncCompat.restoreAccountSettings(
+          accounts,
+          syncAccounts:
+              WebDavSyncOptions.isOn(WebDavSyncOptions.platformAccounts),
+          syncBilibili:
+              WebDavSyncOptions.isOn(WebDavSyncOptions.bilibiliAccount),
+        );
+        if (changed) {
+          SyncCompat.reloadAccounts();
+        }
+      });
     }
-    // 直播源要联网下载，在后台安装，完成后另外提示
+    // 直播源在后台处理：本机没有的订阅和源列为待确认，完成后另外提示
     if (WebDavSyncOptions.isOn(WebDavSyncOptions.liveSources) &&
         liveSources != null &&
         LiveSourceService.registered &&

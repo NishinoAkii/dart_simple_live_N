@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_app/app/linux_web_login.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/account/web_cookie_login_page.dart';
@@ -18,12 +19,13 @@ import 'package:simple_live_core/simple_live_core.dart';
 ///
 /// Cookie 只交给直播源保存，不写日志。
 class LiveSourceLoginFlow {
-  /// 系统 WebView 能用的平台
+  /// 系统 WebView 能用的平台（Linux 要装了 WebKitGTK，见 [LinuxWebLogin]）
   static bool get supportWebLogin =>
       Platform.isAndroid ||
       Platform.isIOS ||
       Platform.isMacOS ||
-      Platform.isWindows;
+      Platform.isWindows ||
+      LinuxWebLogin.available;
 
   /// 账号管理、直播源设置里点了这个源：已登录时问是否退出，否则选择登录方式
   static Future<void> tap(ScriptLiveSite site) async {

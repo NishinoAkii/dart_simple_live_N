@@ -8,7 +8,13 @@ import 'package:simple_live_tv_app/app/app_style.dart';
 import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
 import 'package:simple_live_tv_app/app/utils.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
+import 'package:simple_live_tv_app/modules/live_room/danmaku/danmaku_settings.dart';
+import 'package:simple_live_tv_app/modules/live_room/danmaku/room_danmaku_menu.dart';
 import 'package:simple_live_tv_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_tv_app/modules/live_room/player/playback_menu.dart';
+import 'package:simple_live_tv_app/modules/live_room/player/room_chat_layers.dart';
+import 'package:simple_live_tv_app/modules/live_room/room_stats_line.dart';
 import 'package:simple_live_tv_app/services/follow_user_service.dart';
 import 'package:simple_live_tv_app/widgets/button/highlight_button.dart';
 import 'package:simple_live_tv_app/widgets/card/anchor_card.dart';
@@ -23,7 +29,9 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
   return Stack(
     children: [
       Container(),
+      buildVoiceRoomLayer(controller),
       buildDanmuView(videoState, controller),
+      ...buildRoomChatLayers(controller),
       // 点击播放器打开设置
       Positioned.fill(
         child: GestureDetector(onTap: () => showPlayerSettings(controller)),
@@ -79,13 +87,13 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        controller.detail.value?.title ?? '正在读取直播信息...',
+                        controller.detail.value?.title ?? '正在读取直播信息…'.t,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppStyle.textStyleWhite,
                       ),
                       Text(
-                        "${controller.detail.value?.userName} · ${controller.followed.value ? "已关注" : "未关注"}",
+                        "${controller.detail.value?.userName} · ${controller.followed.value ? "已关注".t : "未关注".t}",
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppStyle.textStyleWhite.copyWith(fontSize: 24.w),
@@ -93,6 +101,7 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                     ],
                   ),
                 ),
+                RoomStatsLine(controller: controller),
                 Obx(
                   () => Text(
                     controller.datetime.value,
@@ -135,7 +144,10 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                     //清晰度
                     Obx(
                       () => Text(
-                        "清晰度: ${controller.currentQualityInfo.value}",
+                        "清晰度：{quality}".tf({
+                          "quality":
+                              qualityName(controller.currentQualityInfo.value),
+                        }),
                         style: AppStyle.textStyleWhite,
                       ),
                     ),
@@ -143,7 +155,7 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                     AppStyle.hGap32,
                     Obx(
                       () => Text(
-                        "线路：${controller.currentLineInfo.value}",
+                        "线路：{line}".tf({"line": controller.currentLineInfo.value}),
                         style: AppStyle.textStyleWhite,
                       ),
                     ),
@@ -151,7 +163,11 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                     AppStyle.hGap32,
                     Obx(
                       () => Text(
-                        "弹幕: ${controller.showDanmakuState.value ? "开" : "关"}",
+                        "弹幕：{state}".tf({
+                          "state": controller.showDanmakuState.value
+                              ? "开".t
+                              : "关".t,
+                        }),
                         style: AppStyle.textStyleWhite,
                       ),
                     ),
@@ -159,7 +175,10 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                     AppStyle.hGap32,
                     Obx(
                       () => Text(
-                        "分辨率: ${controller.width.value}x${controller.height.value}",
+                        "分辨率：{width}x{height}".tf({
+                          "width": controller.width.value,
+                          "height": controller.height.value,
+                        }),
                         style: AppStyle.textStyleWhite,
                       ),
                     ),
@@ -175,7 +194,7 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                       size: 40.w,
                     ),
                     AppStyle.hGap16,
-                    Text("上一频道", style: AppStyle.textStyleWhite),
+                    Text("上一频道".t, style: AppStyle.textStyleWhite),
                     AppStyle.hGap32,
                     Icon(
                       Icons.arrow_circle_down_rounded,
@@ -183,7 +202,7 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                       size: 40.w,
                     ),
                     AppStyle.hGap16,
-                    Text("下一频道", style: AppStyle.textStyleWhite),
+                    Text("下一频道".t, style: AppStyle.textStyleWhite),
                     AppStyle.hGap32,
                     Icon(
                       Icons.arrow_circle_left_outlined,
@@ -191,7 +210,7 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                       size: 40.w,
                     ),
                     AppStyle.hGap16,
-                    Text("关注列表", style: AppStyle.textStyleWhite),
+                    Text("关注列表".t, style: AppStyle.textStyleWhite),
                     AppStyle.hGap32,
                     Icon(
                       Icons.arrow_circle_right_outlined,
@@ -201,7 +220,7 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                     AppStyle.hGap16,
                     Icon(Icons.menu, color: Colors.white, size: 44.w),
                     AppStyle.hGap16,
-                    Text("设置", style: AppStyle.textStyleWhite),
+                    Text("设置".t, style: AppStyle.textStyleWhite),
                   ],
                 ),
               ],
@@ -223,6 +242,7 @@ Widget buildDanmuView(VideoState videoState, LiveRoomController controller) {
       area: AppSettingsController.instance.danmuArea.value,
       duration: AppSettingsController.instance.danmuSpeed.value.toInt(),
       opacity: AppSettingsController.instance.danmuOpacity.value,
+      fontWeight: DanmakuSettings.instance.danmakuFontWeight,
     ),
   );
   return Positioned.fill(
@@ -232,13 +252,12 @@ Widget buildDanmuView(VideoState videoState, LiveRoomController controller) {
       () => Offstage(
         offstage: !controller.showDanmakuState.value,
         child: Padding(
-          padding: controller.fullScreenState.value
-              ? EdgeInsets.only(
-                  top: AppSettingsController.instance.danmuTopMargin.value,
-                  bottom:
-                      AppSettingsController.instance.danmuBottomMargin.value,
-                )
-              : EdgeInsets.zero,
+          // 电视始终全屏（fullScreenState 不会变成 true）；边距按手机的数值放大一倍
+          padding: EdgeInsets.only(
+            top: (AppSettingsController.instance.danmuTopMargin.value * 2).w,
+            bottom:
+                (AppSettingsController.instance.danmuBottomMargin.value * 2).w,
+          ),
           child: controller.danmakuView!,
         ),
       ),
@@ -346,7 +365,7 @@ void showPlayerSettings(LiveRoomController controller) {
             HighlightButton(
               focusNode: AppFocusNode(),
               iconData: Icons.arrow_back,
-              text: "返回",
+              text: "返回".t,
               onTap: () {
                 //Utils.hideRightDialog();
                 Get.back();
@@ -354,7 +373,7 @@ void showPlayerSettings(LiveRoomController controller) {
             ),
             AppStyle.hGap32,
             Text(
-              "设置",
+              "设置".t,
               style: AppStyle.titleStyleWhite.copyWith(
                 fontSize: 36.w,
                 fontWeight: FontWeight.bold,
@@ -372,8 +391,8 @@ void showPlayerSettings(LiveRoomController controller) {
                 () => SettingsItemWidget(
                   foucsNode: followFocusNode,
                   autofocus: followFocusNode.isFoucsed.value,
-                  title: "关注用户",
-                  items: const {false: "否", true: "是"},
+                  title: "关注用户".t,
+                  items: {false: "否".t, true: "是".t},
                   value: controller.followed.value,
                   onChanged: (e) {
                     if (e) {
@@ -384,13 +403,14 @@ void showPlayerSettings(LiveRoomController controller) {
                   },
                 ),
               ),
+              RoomMenuItems(controller, RoomMenuSection.quick),
 
               Divider(color: Colors.grey.withAlpha(50), height: 36.w),
               AppStyle.vGap24,
               Padding(
                 padding: AppStyle.edgeInsetsH20,
                 child: Text(
-                  "清晰度与线路",
+                  "清晰度与线路".t,
                   style: AppStyle.textStyleWhite.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -401,18 +421,18 @@ void showPlayerSettings(LiveRoomController controller) {
               // 清晰度切换
               Obx(
                 () => SettingsItemWidget(
-                  title: "清晰度",
+                  title: "清晰度".t,
                   foucsNode: qualityFoucsNode,
                   autofocus: qualityFoucsNode.isFoucsed.value,
                   items: controller.qualites
                       .asMap()
-                      .map((i, e) => MapEntry(i, e.quality))
+                      .map((i, e) => MapEntry(i, qualityName(e.quality)))
                       .cast<int, String>(),
                   value: controller.currentQuality,
                   onChanged: (e) {
                     Get.back();
-                    // 地址取到后清晰度的名字和线路一起换
-                    controller.openQuality(e, manual: true);
+                    // 地址取到后清晰度的名字和线路一起换（换成了记下来，“记住上次”用）
+                    controller.switchQualityManually(e);
                   },
                 ),
               ),
@@ -421,17 +441,17 @@ void showPlayerSettings(LiveRoomController controller) {
               // 线路切换
               Obx(
                 () => SettingsItemWidget(
-                  title: "线路",
+                  title: "线路".t,
                   foucsNode: lineFoucsNode,
                   autofocus: lineFoucsNode.isFoucsed.value,
                   items: controller.playUrls
                       .asMap()
-                      .map((i, e) => MapEntry(i, "线路${i + 1}"))
+                      .map((i, e) => MapEntry(i, "线路{p}".tf({"p": i + 1})))
                       .cast<int, String>(),
                   value: controller.currentLineIndex,
                   onChanged: (e) {
                     Get.back();
-                    controller.changePlayLine(e);
+                    controller.selectLine(e);
                   },
                 ),
               ),
@@ -439,7 +459,7 @@ void showPlayerSettings(LiveRoomController controller) {
               Padding(
                 padding: AppStyle.edgeInsetsH20,
                 child: Text(
-                  "播放器",
+                  "播放器".t,
                   style: AppStyle.textStyleWhite.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -450,8 +470,8 @@ void showPlayerSettings(LiveRoomController controller) {
                 () => SettingsItemWidget(
                   foucsNode: scaleFoucsNode,
                   autofocus: scaleFoucsNode.isFoucsed.value,
-                  title: "画面比例",
-                  items: const {0: "适应", 1: "拉伸", 2: "铺满", 3: "16:9", 4: "4:3"},
+                  title: "画面比例".t,
+                  items: {0: "适应".t, 1: "拉伸".t, 2: "铺满".t, 3: "16:9", 4: "4:3"},
                   value: AppSettingsController.instance.scaleMode.value,
                   onChanged: (e) {
                     AppSettingsController.instance.setScaleMode(e);
@@ -459,27 +479,30 @@ void showPlayerSettings(LiveRoomController controller) {
                   },
                 ),
               ),
+              // 暂停、刷新、音量增强、视频信息、追帧、硬件解码、定时关闭
+              ...playbackMenuItems(controller),
               Divider(color: Colors.grey.withAlpha(50), height: 36.w),
               Padding(
                 padding: AppStyle.edgeInsetsH20,
                 child: Text(
-                  "弹幕",
+                  "弹幕".t,
                   style: AppStyle.textStyleWhite.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
               AppStyle.vGap24,
+              RoomMenuItems(controller, RoomMenuSection.specific),
               Obx(
                 () => SettingsItemWidget(
                   foucsNode: danmakuFoucsNode,
                   autofocus: danmakuFoucsNode.isFoucsed.value,
-                  title: "弹幕开关",
-                  items: const {0: "关", 1: "开"},
+                  title: "弹幕开关".t,
+                  items: {0: "关".t, 1: "开".t},
                   value: controller.showDanmakuState.value ? 1 : 0,
                   onChanged: (e) {
                     controller.showDanmakuState.value = e == 1;
-                    AppSettingsController.instance.setDanmuEnable(e == 1);
+                    DanmakuSettings.instance.setDanmuEnable(e == 1);
                   },
                 ),
               ),
@@ -488,7 +511,7 @@ void showPlayerSettings(LiveRoomController controller) {
                 () => SettingsItemWidget(
                   foucsNode: danmakuSizeFoucsNode,
                   autofocus: danmakuSizeFoucsNode.isFoucsed.value,
-                  title: "弹幕大小",
+                  title: "弹幕大小".t,
                   items: {
                     24.0: "24",
                     32.0: "32",
@@ -500,7 +523,7 @@ void showPlayerSettings(LiveRoomController controller) {
                   },
                   value: AppSettingsController.instance.danmuSize.value,
                   onChanged: (e) {
-                    AppSettingsController.instance.setDanmuSize(e);
+                    DanmakuSettings.instance.setDanmuSize(e);
                     controller.updateDanmuOption(
                       controller.danmakuController?.option.copyWith(
                         fontSize: (e as double).w,
@@ -514,19 +537,19 @@ void showPlayerSettings(LiveRoomController controller) {
                 () => SettingsItemWidget(
                   foucsNode: danmakuSpeedFoucsNode,
                   autofocus: danmakuSpeedFoucsNode.isFoucsed.value,
-                  title: "弹幕速度",
+                  title: "弹幕速度".t,
                   items: {
-                    18.0: "很慢",
-                    14.0: "较慢",
-                    12.0: "慢",
-                    10.0: "正常",
-                    8.0: "快",
-                    6.0: "较快",
-                    4.0: "很快",
+                    18.0: "很慢".t,
+                    14.0: "较慢".t,
+                    12.0: "慢".t,
+                    10.0: "正常".t,
+                    8.0: "快".t,
+                    6.0: "较快".t,
+                    4.0: "很快".t,
                   },
                   value: AppSettingsController.instance.danmuSpeed.value,
                   onChanged: (e) {
-                    AppSettingsController.instance.setDanmuSpeed(e);
+                    DanmakuSettings.instance.setDanmuSpeed(e);
                     controller.updateDanmuOption(
                       controller.danmakuController?.option.copyWith(
                         duration: (e as double).toInt(),
@@ -541,11 +564,11 @@ void showPlayerSettings(LiveRoomController controller) {
                 () => SettingsItemWidget(
                   foucsNode: danmakuAreaFoucsNode,
                   autofocus: danmakuAreaFoucsNode.isFoucsed.value,
-                  title: "显示区域",
-                  items: {0.25: "1/4", 0.5: "1/2", 0.75: "3/4", 1.0: "全屏"},
+                  title: "显示区域".t,
+                  items: {0.25: "1/4", 0.5: "1/2", 0.75: "3/4", 1.0: "全屏".t},
                   value: AppSettingsController.instance.danmuArea.value,
                   onChanged: (e) {
-                    AppSettingsController.instance.setDanmuArea(e);
+                    DanmakuSettings.instance.setDanmuArea(e);
                     controller.updateDanmuOption(
                       controller.danmakuController?.option.copyWith(
                         area: e as double,
@@ -559,7 +582,7 @@ void showPlayerSettings(LiveRoomController controller) {
                 () => SettingsItemWidget(
                   foucsNode: danmakuOpacityFoucsNode,
                   autofocus: danmakuOpacityFoucsNode.isFoucsed.value,
-                  title: "不透明度",
+                  title: "不透明度".t,
                   items: {
                     0.1: "10%",
                     0.2: "20%",
@@ -574,7 +597,7 @@ void showPlayerSettings(LiveRoomController controller) {
                   },
                   value: AppSettingsController.instance.danmuOpacity.value,
                   onChanged: (e) {
-                    AppSettingsController.instance.setDanmuOpacity(e);
+                    DanmakuSettings.instance.setDanmuOpacity(e);
                     controller.updateDanmuOption(
                       controller.danmakuController?.option.copyWith(
                         opacity: e as double,
@@ -583,6 +606,7 @@ void showPlayerSettings(LiveRoomController controller) {
                   },
                 ),
               ),
+              RoomMenuItems(controller, RoomMenuSection.more),
             ],
           ),
         ),
@@ -619,7 +643,7 @@ void showFollowUser(LiveRoomController controller) {
             HighlightButton(
               focusNode: AppFocusNode(),
               iconData: Icons.arrow_back,
-              text: "返回",
+              text: "返回".t,
               autofocus: currentIndex == 0 &&
                   FollowUserService.instance.livingList.isEmpty,
               onTap: () {
@@ -629,7 +653,7 @@ void showFollowUser(LiveRoomController controller) {
             ),
             AppStyle.hGap32,
             Text(
-              "我的关注",
+              "我的关注".t,
               style: AppStyle.titleStyleWhite.copyWith(
                 fontSize: 36.w,
                 fontWeight: FontWeight.bold,
@@ -671,7 +695,7 @@ void showFollowUser(LiveRoomController controller) {
               Obx(
                 () => Visibility(
                   visible: FollowUserService.instance.list.isEmpty,
-                  child: const AppEmptyWidget(text: "关注列表为空，快去关注一些主播吧"),
+                  child: AppEmptyWidget(text: "关注列表为空，快去关注一些主播吧".t),
                 ),
               ),
             ],

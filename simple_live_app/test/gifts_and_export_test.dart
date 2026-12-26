@@ -1,9 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/modules/live_room/live_gift_list.dart';
 import 'package:simple_live_app/modules/live_room/live_gifts.dart';
 import 'package:simple_live_app/modules/live_room/player/notice_queue.dart';
 import 'package:simple_live_app/services/danmaku_export.dart';
 import 'package:simple_live_app/services/obs_bridge/ass_writer.dart';
+import 'package:simple_live_app/widgets/swipe_away.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 LiveGiftMessage gift({
@@ -193,6 +195,126 @@ void main() {
       q.tick(t0.add(const Duration(seconds: 40)), (_) => 560);
       expect(q.shown, isEmpty);
       expect(q.queued, isEmpty);
+    });
+
+    test('滑走一张：空出的位置给排队的；礼物之后的连击、同一条 SC 不再弹出', () {
+      var q = NoticeQueue(maxVisible: 1);
+      var book = GiftBook();
+      var first = book.add(gift(combo: "c1")).$1;
+      q.pushGift(first, t0);
+      q.pushSuperChat(sc(t0), "sc1");
+      q.tick(t0, remaining);
+      expect(q.shown.single.isGift, isTrue);
+
+      q.dismiss(q.shown.single.key);
+      q.tick(t0, remaining);
+      expect(q.shown.single.key, "sc1");
+
+      // 同一个连击又来了：不再排队
+      var again = book.add(gift(combo: "c1", count: 2)).$1;
+      expect(identical(again, first), isTrue);
+      q.pushGift(again, t0);
+      expect(q.queued, isEmpty);
+      // 别的礼物照常
+      q.pushGift(book.add(gift(combo: "c2")).$1, t0);
+      expect(q.queued.length, 1);
+
+      q.dismiss("sc1");
+      q.pushSuperChat(sc(t0), "sc1");
+      q.tick(t0, remaining);
+      expect(q.shown.single.isGift, isTrue);
+      expect(q.queued, isEmpty);
+    });
+  });
+
+  group('视频上的卡片：左右滑走，点击和上下滑动落到画面', () {
+    Future<List<String>> pumpCard(WidgetTester tester) async {
+      var log = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => log.add("tap"),
+                  onVerticalDragEnd: (_) => log.add("vertical"),
+                ),
+              ),
+              Positioned(
+                left: 24,
+                bottom: 24,
+                child: SwipeAway(
+                  onSwiped: () => log.add("swiped"),
+                  child: const IgnorePointer(
+                    child: SizedBox(key: Key("card"), width: 240, height: 60),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      return log;
+    }
+
+    final card = find.byKey(const Key("card"));
+
+    testWidgets('点卡片：画面收到点击，卡片还在', (tester) async {
+      var log = await pumpCard(tester);
+      await tester.tap(card, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(log, ["tap"]);
+    });
+
+    testWidgets('在卡片上竖着滑：交给画面（亮度、音量）', (tester) async {
+      var log = await pumpCard(tester);
+      await tester.timedDrag(
+        card,
+        const Offset(0, -120),
+        const Duration(milliseconds: 300),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(log, ["vertical"]);
+      expect(tester.getTopLeft(card).dx, 24);
+    });
+
+    testWidgets('横着滑过三分之一以上：移走', (tester) async {
+      var log = await pumpCard(tester);
+      await tester.timedDrag(
+        card,
+        const Offset(-150, 0),
+        const Duration(milliseconds: 400),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(log, ["swiped"]);
+    });
+
+    testWidgets('滑得短又慢：弹回原处', (tester) async {
+      var log = await pumpCard(tester);
+      await tester.timedDrag(
+        card,
+        const Offset(40, 0),
+        const Duration(milliseconds: 600),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(log, isEmpty);
+      expect(tester.getTopLeft(card).dx, 24);
+    });
+
+    testWidgets('甩得快：距离短也移走', (tester) async {
+      var log = await pumpCard(tester);
+      await tester.timedDrag(
+        card,
+        const Offset(60, 0),
+        const Duration(milliseconds: 40),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(log, ["swiped"]);
     });
   });
 

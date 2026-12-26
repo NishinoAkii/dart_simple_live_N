@@ -156,7 +156,7 @@ class _DanmakuScreenState extends State<DanmakuScreen>
             style: TextStyle(
               color: content.color,
               fontSize: content.fontSize,
-              fontWeight: FontWeight.values[_option.fontWeight],
+              fontWeight: Utils.fontWeightOf(_option.fontWeight),
               shadows: content.hasStroke
                   ? [
                       Shadow(

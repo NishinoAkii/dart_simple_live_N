@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
 import 'package:lottie/lottie.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 import 'package:simple_live_tv_app/widgets/button/highlight_button.dart';
 
 class AppEmptyWidget extends StatelessWidget {
@@ -34,14 +35,14 @@ class AppEmptyWidget extends StatelessWidget {
               ),
               AppStyle.vGap24,
               Text(
-                text ?? "这里什么都没有",
+                text ?? "这里什么都没有".t,
                 textAlign: TextAlign.center,
                 style: AppStyle.textStyleWhite,
               ),
               AppStyle.vGap24,
               if (onRefresh != null)
                 HighlightButton(
-                  text: "刷新",
+                  text: "刷新".t,
                   iconData: Icons.refresh,
                   onTap: onRefresh,
                   focusNode: AppFocusNode(),

@@ -71,7 +71,7 @@ class SyncDevicePage extends GetView<SyncDeviceController> {
                   ListTile(
                     leading: const Icon(Remix.plug_line),
                     title: Text("同步直播源".t),
-                    subtitle: Text("发送订阅和直播源，对方补上没有的".t),
+                    subtitle: Text("发送订阅和直播源，对方确认后补上没有的".t),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () {
                       controller.syncLiveSources();

@@ -8,8 +8,13 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
 import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_tv_app/app/log.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
+import 'package:simple_live_tv_app/modules/live_room/danmaku/room_danmaku_menu.dart';
 import 'package:simple_live_tv_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_tv_app/modules/live_room/player/exo_player_view.dart';
+import 'package:simple_live_tv_app/modules/live_room/player/playback_overlays.dart';
 import 'package:simple_live_tv_app/modules/live_room/player/player_controls.dart';
+import 'package:simple_live_tv_app/services/live_notice_service.dart';
 
 class LiveRoomPage extends GetView<LiveRoomController> {
   const LiveRoomPage({Key? key}) : super(key: key);
@@ -27,7 +32,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             return;
           }
           controller.doubleClickExit = true;
-          SmartDialog.showToast("再按一次退出播放器");
+          SmartDialog.showToast("再按一次退出播放器".t);
           controller.doubleClickTimer = Timer(const Duration(seconds: 2), () {
             controller.doubleClickExit = false;
             controller.doubleClickTimer!.cancel();
@@ -53,6 +58,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       return;
     }
     Log.logPrint(key);
+    // 数字键、彩色键：收起 SC 卡片、开关聊天栏、SC 礼物与榜单
+    if (handleRoomChatKey(controller, key)) return;
 
     // if (key.logicalKey == LogicalKeyboardKey.escape ||
     //     key.logicalKey == LogicalKeyboardKey.backspace ||
@@ -60,6 +67,10 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     //   // Get.back();
     //   return;
     // }
+    // 遥控器的播放/暂停键；暂停时按 OK 继续（见 live_room_playback.dart）
+    if (handlePauseKey(controller, key.logicalKey)) {
+      return;
+    }
     // 点击OK、Enter、Select键时显示/隐藏控制器
     if (key.logicalKey == LogicalKeyboardKey.select ||
         key.logicalKey == LogicalKeyboardKey.enter ||
@@ -72,6 +83,10 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       return;
     }
 
+    // 有开播提示时菜单键交给提示层（切到开播的直播间）
+    if (LiveNoticeService.blocksMenuKey(key.logicalKey)) {
+      return;
+    }
     // 点击Menu打开/关闭设置
     if (key.logicalKey == LogicalKeyboardKey.keyM ||
         key.logicalKey == LogicalKeyboardKey.contextMenu ||
@@ -131,12 +146,15 @@ class LiveRoomPage extends GetView<LiveRoomController> {
         Video(
           key: controller.globalPlayerKey,
           controller: controller.videoController,
-          pauseUponEnteringBackgroundMode:
-              AppSettingsController.instance.playerAutoPause.value,
-          resumeUponEnteringForegroundMode:
-              AppSettingsController.instance.playerAutoPause.value,
+          // 进入后台自动暂停由直播间处理（回来时回到最新画面），见 live_room_playback.dart
+          pauseUponEnteringBackgroundMode: false,
+          resumeUponEnteringForegroundMode: false,
           controls: (state) {
-            return playerControls(state, controller);
+            // 换用 ExoPlayer 时它的画面盖在最下面，弹幕和控制栏照旧在上层
+            return ExoPlayerLayer(
+              exo: controller.kernel.exo,
+              child: playerControls(state, controller),
+            );
           },
           aspectRatio: aspectRatio,
           fit: boxFit,
@@ -147,12 +165,14 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 !controller.liveStatus.value && !controller.pageLoadding.value,
             child: Center(
               child: Text(
-                "未开播",
+                "未开播".t,
                 style: AppStyle.textStyleWhite,
               ),
             ),
           ),
         ),
+        // 视频信息、暂停提示
+        ...playbackOverlays(controller),
       ],
     );
   }

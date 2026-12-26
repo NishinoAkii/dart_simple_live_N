@@ -3,12 +3,16 @@ import 'package:get/get.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/constant.dart';
+import 'package:simple_live_tv_app/app/controller/site_settings.dart';
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
 
 class HotliveController extends BasePageController<LiveRoomItemExt> {
-  var siteId = Constant.kBiliBili.obs;
-  var site = Sites.allSites[Constant.kBiliBili]!;
+  /// 显示的平台（关掉的不显示），见 SiteSettings
+  final sites = SiteSettings.instance.recommendSites;
+  late var siteId =
+      (SiteSettings.pick(sites, null)?.id ?? Constant.kBiliBili).obs;
+  late var site = Sites.allSites[siteId.value]!;
 
   @override
   void onInit() {
@@ -32,6 +36,9 @@ class HotliveController extends BasePageController<LiveRoomItemExt> {
 
   @override
   Future<List<LiveRoomItemExt>> getData(int page, int pageSize) async {
+    if (sites.isEmpty) {
+      return [];
+    }
     var result = await site.liveSite.getRecommendRooms(page: page);
 
     return result.items

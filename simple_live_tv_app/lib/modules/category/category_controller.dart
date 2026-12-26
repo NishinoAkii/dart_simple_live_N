@@ -2,12 +2,16 @@ import 'package:get/get.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/constant.dart';
+import 'package:simple_live_tv_app/app/controller/site_settings.dart';
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
 
 class CategoryController extends BasePageController<AppLiveCategory> {
-  var siteId = Constant.kBiliBili.obs;
-  var site = Sites.allSites[Constant.kBiliBili]!;
+  /// 显示的平台（关掉的不显示），见 SiteSettings
+  final sites = SiteSettings.instance.categorySites;
+  late var siteId =
+      (SiteSettings.pick(sites, null)?.id ?? Constant.kBiliBili).obs;
+  late var site = Sites.allSites[siteId.value]!;
 
   @override
   void onInit() {
@@ -23,6 +27,9 @@ class CategoryController extends BasePageController<AppLiveCategory> {
 
   @override
   Future<List<AppLiveCategory>> getData(int page, int pageSize) async {
+    if (sites.isEmpty) {
+      return [];
+    }
     var result = await site.liveSite.getCategores();
 
     return result.map((e) => AppLiveCategory.fromLiveCategory(e)).toList();

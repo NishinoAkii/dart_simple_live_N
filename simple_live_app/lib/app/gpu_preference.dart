@@ -5,11 +5,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 
-/// 显卡偏好（只有 Windows）：自动 / 省电 / 高性能，重启后生效。
+/// 显卡偏好（Windows、Linux）：自动 / 省电 / 高性能，重启后生效。
 ///
 /// 选项存在本机设置里（不进备份），同时写一份到数据文件夹里的 [fileName]：
-/// 原生端（windows/runner/main.cpp）在引擎启动前读这个文件，按它选显卡。
-/// mpv 画画面用的 D3D11 设备建在 Flutter 用的那块显卡上，所以视频也跟着走
+/// 原生端在引擎启动前读这个文件，按它选显卡。Windows（windows/runner/main.cpp）：
+/// mpv 画画面用的 D3D11 设备建在 Flutter 用的那块显卡上，所以视频也跟着走；
+/// Linux（linux/runner/main.cc）：设 DRI_PRIME，有 NVIDIA 驱动时再设 PRIME 的变量，
+/// mpv 用 Flutter 的 OpenGL，也跟着走
 class GpuPreferenceSetting {
   static GpuPreferenceSetting instance = GpuPreferenceSetting();
 
@@ -23,7 +25,7 @@ class GpuPreferenceSetting {
 
   static const String fileName = "gpu_preference.txt";
 
-  static bool get supported => Platform.isWindows;
+  static bool get supported => Platform.isWindows || Platform.isLinux;
 
   final value = auto.obs;
 

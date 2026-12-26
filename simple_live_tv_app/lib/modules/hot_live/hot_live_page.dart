@@ -4,11 +4,12 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
-import 'package:simple_live_tv_app/app/sites.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 import 'package:simple_live_tv_app/modules/hot_live/hot_live_controller.dart';
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
 import 'package:simple_live_tv_app/widgets/app_scaffold.dart';
 import 'package:simple_live_tv_app/widgets/button/highlight_button.dart';
+import 'package:simple_live_tv_app/widgets/site_icon.dart';
 import 'package:simple_live_tv_app/widgets/card/live_room_card.dart';
 
 class HotLivePage extends GetView<HotliveController> {
@@ -27,7 +28,7 @@ class HotLivePage extends GetView<HotliveController> {
               HighlightButton(
                 focusNode: AppFocusNode(),
                 iconData: Icons.arrow_back,
-                text: "返回",
+                text: "返回".t,
                 //autofocus: true,
                 onTap: () {
                   Get.back();
@@ -35,7 +36,7 @@ class HotLivePage extends GetView<HotliveController> {
               ),
               AppStyle.hGap32,
               Text(
-                "热门直播",
+                "热门直播".t,
                 style: AppStyle.titleStyleWhite.copyWith(
                   fontSize: 36.w,
                   fontWeight: FontWeight.bold,
@@ -72,15 +73,11 @@ class HotLivePage extends GetView<HotliveController> {
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 36.w,
-            children: Sites.supportSites
+            children: controller.sites
                 .map(
                   (e) => Obx(
                     () => HighlightButton(
-                      icon: Image.asset(
-                        e.logo,
-                        width: 48.w,
-                        height: 48.w,
-                      ),
+                      icon: SiteIcon(e, size: 48.w),
                       text: e.name,
                       selected: controller.siteId.value == e.id,
                       focusNode: AppFocusNode(),

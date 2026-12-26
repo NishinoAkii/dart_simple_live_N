@@ -92,6 +92,19 @@ class _Room with RoomPlayFlow {
   @override
   Duration recoverDelay(int attempt) => Duration.zero;
 
+  /// 暂停中
+  bool paused = false;
+
+  @override
+  bool get playbackPaused => paused;
+
+  /// 不为空时进直播间选这一档（“记住上次”）
+  int? initialPick;
+
+  @override
+  int pickInitialQuality(List<LivePlayQuality> list) =>
+      initialPick ?? super.pickInitialQuality(list);
+
   /// 同 LiveRoomController.resetRoom
   void switchRoom(Site site, String roomId) {
     beginRoom();
@@ -123,6 +136,10 @@ LivePlayUrl _urls(String room, String q, {String? served, String? note}) =>
       urls: ["https://cdn.test/$room/$q/1", "https://cdn.test/$room/$q/2"],
       servedQuality: served,
       servedNote: note,
+    );
+
+LivePlayUrl _urls3(String room, String q) => LivePlayUrl(
+      urls: [for (var i = 1; i <= 3; i++) "https://cdn.test/$room/$q/$i"],
     );
 
 void main() {
@@ -744,5 +761,181 @@ void main() {
     await pumpEventQueue();
     expect(room.loaded, isEmpty);
     expect(live.log, ["detail:1"]);
+  });
+
+  group("线路记忆", () {
+    /// 断流重连一次：信息、清晰度照旧，地址三条
+    Future<void> recoverOnce() async {
+      room.recoverPlayback(() {});
+      await pumpEventQueue();
+      live.last("detail").answer(_detail("1"));
+      await pumpEventQueue();
+      live.last("qualities").answer(_tiers(["原画", "高清", "流畅"]));
+      await pumpEventQueue();
+      live.last("urls").answer(_urls3("1", "高清"));
+      await pumpEventQueue();
+    }
+
+    test("断流重连从上次播起来的那条线路开始", () async {
+      await playing();
+      room.lineMemory.played(1);
+      await recoverOnce();
+      expect(room.currentLineIndex, 1);
+      expect(room.opened.last, "https://cdn.test/1/高清/2");
+    });
+
+    test("打不开过的线路排在最后，连着断时依次换", () async {
+      await playing();
+      room.lineMemory.failed(0);
+      await recoverOnce();
+      expect(room.currentLineIndex, 1);
+      // 还没播起来又断：第 2 次换下一条
+      await recoverOnce();
+      expect(room.currentLineIndex, 2);
+      await recoverOnce();
+      expect(room.currentLineIndex, 0);
+    });
+
+    test("播起来以后次数重新计，仍从播起来的那条开始", () async {
+      await playing();
+      room.lineMemory.failed(0);
+      await recoverOnce();
+      await recoverOnce();
+      expect(room.currentLineIndex, 2);
+      room.lineMemory.played(2);
+      room.playbackStarted();
+      await recoverOnce();
+      expect(room.currentLineIndex, 2);
+      expect(room.toasts.last, "正在重新连接（1/3）");
+    });
+
+    test("自己换清晰度：忘掉线路的情况，从第 1 条开始", () async {
+      await playing();
+      room.lineMemory.played(1);
+      room.lineMemory.failed(0);
+      room.openQuality(0, manual: true);
+      await pumpEventQueue();
+      live.last("urls").answer(_urls3("1", "原画"));
+      await pumpEventQueue();
+      expect(room.currentLineIndex, 0);
+      expect(room.lineMemory.lastPlayed, isNull);
+      expect(room.lineMemory.bad, isEmpty);
+    });
+
+    test("刷新、换直播间：忘掉线路的情况", () async {
+      await playing();
+      room.lineMemory.played(1);
+      room.loadData();
+      expect(room.lineMemory.lastPlayed, isNull);
+      room.lineMemory.failed(1);
+      room.switchRoom(_site("b", _FakeLive()), "2");
+      expect(room.lineMemory.bad, isEmpty);
+    });
+  });
+
+  group("暂停", () {
+    test("暂停中断流不重连，也不交给原来的处理", () async {
+      await playing();
+      room.paused = true;
+      var gaveUp = 0;
+      var before = live.calls.length;
+      room.recoverPlayback(() => gaveUp++);
+      await pumpEventQueue();
+      expect(room.recovering, isFalse);
+      expect(live.calls, hasLength(before));
+      expect(room.toasts, isEmpty);
+      expect(gaveUp, 0);
+    });
+
+    test("进行中的重连作废：回来的结果不用，之后从第 1 次算起", () async {
+      await playing();
+      var gaveUp = 0;
+      room.recoverPlayback(() => gaveUp++);
+      await pumpEventQueue();
+      var pending = live.last("detail");
+      room.cancelRecovery();
+      expect(room.recovering, isFalse);
+      var before = live.calls.length;
+      pending.answer(_detail("1"));
+      await pumpEventQueue();
+      expect(live.calls, hasLength(before));
+      expect(gaveUp, 0);
+      room.toasts.clear();
+      room.recoverPlayback(() {});
+      await pumpEventQueue();
+      expect(room.recovering, isTrue);
+      expect(room.toasts, ["正在重新连接（1/3）"]);
+    });
+  });
+
+  group("继续播放（reopenCurrent）", () {
+    test("重新读地址，按名字找原来那一档，从给的线路打开", () async {
+      await playing();
+      var done = room.reopenCurrent(line: 1);
+      await pumpEventQueue();
+      live.last("detail").answer(_detail("1"));
+      await pumpEventQueue();
+      live.last("qualities").answer(_tiers(["蓝光", "原画", "高清"]));
+      await pumpEventQueue();
+      expect(live.last("urls").quality, "高清");
+      live.last("urls").answer(_urls3("1", "高清"));
+      expect(await done, isTrue);
+      expect(room.currentQuality, 2);
+      expect(room.currentLineIndex, 1);
+      expect(room.opened.last, "https://cdn.test/1/高清/2");
+      expect(room.toasts, isEmpty);
+    });
+
+    test("已下播：显示未开播，不取地址", () async {
+      await playing();
+      var done = room.reopenCurrent();
+      await pumpEventQueue();
+      live.last("detail").answer(_detail("1", live: false));
+      expect(await done, isTrue);
+      expect(room.liveStatus.value, isFalse);
+      expect(live.log.where((e) => e.startsWith("qualities")), hasLength(1));
+    });
+
+    test("读不到：返回 false（交给断流重连）", () async {
+      await playing();
+      var done = room.reopenCurrent();
+      await pumpEventQueue();
+      live.last("detail").fail();
+      expect(await done, isFalse);
+    });
+
+    test("中途又暂停（cancelled）：回来的结果不用", () async {
+      await playing();
+      var cancelled = false;
+      var done = room.reopenCurrent(cancelled: () => cancelled);
+      await pumpEventQueue();
+      cancelled = true;
+      live.last("detail").answer(_detail("1"));
+      expect(await done, isTrue);
+      expect(live.log.where((e) => e.startsWith("qualities")), hasLength(1));
+    });
+
+    test("等的时候换了直播间：回来的结果不用", () async {
+      await playing();
+      var done = room.reopenCurrent();
+      await pumpEventQueue();
+      var pending = live.last("detail");
+      var other = _FakeLive();
+      room.switchRoom(_site("b", other), "2");
+      pending.answer(_detail("1"));
+      expect(await done, isTrue);
+      expect(live.log.where((e) => e.startsWith("qualities")), hasLength(1));
+      expect(room.detail.value, isNull);
+    });
+  });
+
+  test("进直播间选哪一档可以换（记住上次）", () async {
+    room.initialPick = 2;
+    room.loadData();
+    live.last("detail").answer(_detail("1"));
+    await pumpEventQueue();
+    live.last("qualities").answer(_tiers(["原画", "高清", "流畅"]));
+    await pumpEventQueue();
+    expect(live.last("urls").quality, "流畅");
   });
 }

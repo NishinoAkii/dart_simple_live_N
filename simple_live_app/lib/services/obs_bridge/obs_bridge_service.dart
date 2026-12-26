@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/app/folder_access.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/multi_window/multi_window.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
@@ -303,7 +304,7 @@ class ObsBridgeService extends GetxService with WidgetsBindingObserver {
       "area": settings.danmuArea.value,
       "opacity": settings.danmuOpacity.value,
       "stroke": settings.danmuStrokeWidth.value,
-      "fontWeight": settings.danmuFontWeight.value,
+      "fontWeight": settings.danmakuFontWeight,
       "emoteImage": settings.danmuEmoteImage.value,
       "emoteScale": settings.effectiveEmoteScale,
       "chatSize": settings.chatTextSize.value,
@@ -383,7 +384,12 @@ class ObsBridgeService extends GetxService with WidgetsBindingObserver {
   static Future<Directory> danmakuRecordDirectory([String custom = ""]) async {
     var desktop = Platform.isWindows || Platform.isMacOS || Platform.isLinux;
     var candidates = <Future<Directory?> Function()>[
-      if (desktop && custom.isNotEmpty) () async => Directory(custom),
+      if (desktop && custom.isNotEmpty)
+        () async {
+          // macOS：按书签拿回权限
+          await FolderAccess.open(custom);
+          return Directory(custom);
+        },
       if (desktop)
         () async {
           var downloads = await getDownloadsDirectory();

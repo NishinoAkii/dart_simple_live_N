@@ -5,6 +5,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 import 'package:simple_live_tv_app/modules/category/detail/category_detail_controller.dart';
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
 import 'package:simple_live_tv_app/widgets/app_scaffold.dart';
@@ -27,7 +28,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
               HighlightButton(
                 focusNode: AppFocusNode(),
                 iconData: Icons.arrow_back,
-                text: "返回",
+                text: "返回".t,
                 autofocus: true,
                 onTap: () {
                   Get.back();

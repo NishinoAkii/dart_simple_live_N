@@ -265,10 +265,17 @@ class SyncVault {
   // WebDAV 存档
   // ---------------------------------------------------------------------
 
+  /// 设置文件没有整份设置（data 不是 Map）时，解开的账号放在这一项，恢复时只合并账号
+  /// （见 WebDavArchive.restore）。只在恢复用的内存副本里，不写进文件
+  static const String accountsOnlyKey = "vaultAccountsOnly";
+
   /// 把账号放回存档，后面的恢复流程和明文的旧存档一样：
   /// 本版本专用的账号放进 ext，其余放进 data。
   /// [bilibiliFile] 为 true 时哔哩哔哩 Cookie 另外放进账号文件（没登录为空，和旧存档一样），
-  /// 为 false 时去掉账号文件
+  /// 为 false 时去掉账号文件。
+  ///
+  /// 设置文件的 data 不是 Map（别的设备首次上传、还没有设置时可能这样）：不新建 data，
+  /// 账号放进 [accountsOnlyKey]。只含账号的 data 会被当成整份设置恢复，其余设置被清回默认
   static SyncBackupFormat withAccounts(
     SyncBackupFormat backup,
     Map<String, dynamic> accounts, {
@@ -277,32 +284,35 @@ class SyncVault {
     var files = Map<String, dynamic>.from(backup.files);
     const settingsFile = SyncBackupFormat.settingsFile;
     var file = files[settingsFile];
+    var accountsOnly = file is Map && file["data"] is! Map;
     if (file is Map) {
-      var copy = Map<String, dynamic>.from(file);
-      var main = copy["data"] is Map
-          ? Map<String, dynamic>.from(copy["data"])
-          : <String, dynamic>{};
-      var ext = copy[SyncBackupFormat.extKey] is Map
-          ? Map<String, dynamic>.from(copy[SyncBackupFormat.extKey])
-          : null;
-      accounts.forEach((key, value) {
-        if (ext != null && SyncCompat.isExtSetting(key)) {
-          ext[key] = value;
-        } else {
-          main[key] = value;
+      var copy = Map<String, dynamic>.from(file)..remove(accountsOnlyKey);
+      if (accountsOnly) {
+        copy[accountsOnlyKey] = Map<String, dynamic>.from(accounts);
+      } else {
+        var main = Map<String, dynamic>.from(copy["data"]);
+        var ext = copy[SyncBackupFormat.extKey] is Map
+            ? Map<String, dynamic>.from(copy[SyncBackupFormat.extKey])
+            : null;
+        accounts.forEach((key, value) {
+          if (ext != null && SyncCompat.isExtSetting(key)) {
+            ext[key] = value;
+          } else {
+            main[key] = value;
+          }
+        });
+        copy["data"] = main;
+        if (ext != null) {
+          copy[SyncBackupFormat.extKey] = ext;
         }
-      });
-      copy["data"] = main;
-      if (ext != null) {
-        copy[SyncBackupFormat.extKey] = ext;
       }
       files[settingsFile] = copy;
     }
     const accountFile = SyncBackupFormat.bilibiliAccountFile;
-    if (bilibiliFile) {
-      files[accountFile] = SyncBackupFormat.pack({
-        "cookie": accounts[LocalStorageService.kBilibiliCookie] ?? "",
-      });
+    var cookie = accounts[LocalStorageService.kBilibiliCookie] ?? "";
+    // 只合并账号时，存档里没有哔哩哔哩账号就不放账号文件：手动恢复时本机不退出登录
+    if (bilibiliFile && (!accountsOnly || cookie != "")) {
+      files[accountFile] = SyncBackupFormat.pack({"cookie": cookie});
     } else {
       files.remove(accountFile);
     }

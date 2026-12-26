@@ -140,6 +140,24 @@ class MainWindowLink {
     }
   }
 
+  /// 系统把链接（[text]）或“又打开了程序”（[text] 为 null）交给了这个窗口：转给主窗口。
+  /// 主窗口收下时返回 true
+  Future<bool> openInMain(String? text) async {
+    if (!_online || _closed) {
+      return false;
+    }
+    try {
+      var status = await _post("/open", {if (text != null) "text": text});
+      if (status == HttpStatus.unauthorized) {
+        _goOffline();
+      }
+      return status == HttpStatus.ok;
+    } catch (_) {
+      _goOffline();
+      return false;
+    }
+  }
+
   /// 主窗口在不在
   Future<bool> ping() async {
     if (await _reachable()) {

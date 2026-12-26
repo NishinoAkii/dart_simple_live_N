@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/capture/capture_settings.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
@@ -225,7 +226,11 @@ class _VideoStatsOverlayState extends State<VideoStatsOverlay> {
         : Platform.isIOS || Platform.isMacOS
             ? "Menlo"
             : "monospace",
-    fontFamilyFallback: Platform.isWindows ? const ["Microsoft YaHei"] : null,
+    fontFamilyFallback: Platform.isWindows
+        ? const ["Microsoft YaHei"]
+        : Platform.isLinux
+            ? AppStyle.linuxCjkFonts
+            : null,
     fontFeatures: const [FontFeature.tabularFigures()],
     shadows: const [Shadow(blurRadius: 2)],
   );

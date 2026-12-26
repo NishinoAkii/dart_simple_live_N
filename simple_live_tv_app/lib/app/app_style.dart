@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_tv_app/app/controller/focus_color.dart';
 
 class AppColors {
   static ColorScheme lightColorScheme = ColorScheme.fromSwatch(
@@ -182,7 +183,8 @@ class AppStyle {
         BoxShadow(
           blurRadius: 6.w,
           spreadRadius: 2.w,
-          color: Colors.pink.shade400,
+          // 焦点颜色在设置 → 界面里选，默认粉色
+          color: FocusColor.current,
           //color: Color.fromARGB(255, 255, 120, 167),
         )
       ];

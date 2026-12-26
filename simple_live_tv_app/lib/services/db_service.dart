@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:simple_live_tv_app/models/db/follow_user.dart';
+import 'package:simple_live_tv_app/models/db/follow_user_tag.dart';
 
 import 'package:simple_live_tv_app/models/db/history.dart';
 
@@ -9,9 +10,18 @@ class DBService extends GetxService {
   late Box<History> historyBox;
   late Box<FollowUser> followBox;
 
+  /// 关注的标签（手机上编辑，经同步收到）
+  late Box<FollowUserTag> tagBox;
+
   Future init() async {
     historyBox = await Hive.openBox("TVHostiry");
     followBox = await Hive.openBox("TVFollowUser");
+    tagBox = await Hive.openBox("TVFollowUserTag");
+  }
+
+  /// 标签列表（按存放的顺序）
+  List<FollowUserTag> getFollowTagList() {
+    return tagBox.values.toList();
   }
 
   bool getFollowExist(String id) {
@@ -38,6 +48,8 @@ class DBService extends GetxService {
   }
 
   Future addOrUpdateHistory(History history) async {
+    // 官方版、旧版同步来的记录没有分区，留着本机记下的
+    history.area ??= historyBox.get(history.id)?.area;
     await historyBox.put(history.id, history);
   }
 

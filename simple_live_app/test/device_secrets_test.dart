@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -162,6 +163,122 @@ void main() {
     });
   });
 
+  group('设备密钥坏了：坏文件留着，换一把新密钥', () {
+    late Directory dir;
+    late _Store store;
+    File keyFile() => File("${dir.path}${Platform.pathSeparator}device.key");
+    File badFile() =>
+        File("${dir.path}${Platform.pathSeparator}device.key.bad");
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp("sl_secret_bad_");
+      store = _Store();
+      secrets.useKeyForTest(null);
+    });
+    tearDown(() async {
+      DeviceSecrets.debugStore = null;
+      await dir.delete(recursive: true);
+    });
+
+    /// 换了新密钥：能加密保存，下次打开读出同一把
+    Future<void> expectFreshKey() async {
+      expect(secrets.ready, isTrue);
+      var sealed = secrets.protect(token);
+      secrets.useKeyForTest(null);
+      await secrets.initAt(dir.path);
+      expect(secrets.reveal(sealed), token);
+    }
+
+    for (var (name, content) in [
+      ("内容不认识", "garbage".codeUnits),
+      ("空文件", <int>[]),
+      ("不是 UTF-8", [0xff, 0xfe, 0x00, 0x80]),
+      ("raw1: 长度不对", "raw1:${base64Encode(List.filled(16, 1))}".codeUnits),
+      ("raw1: 不是 Base64", "raw1:@@@".codeUnits),
+    ]) {
+      test(name, () async {
+        await keyFile().writeAsBytes(content);
+        await secrets.initAt(dir.path);
+        expect(badFile().readAsBytesSync(), content);
+        expect(keyFile().readAsStringSync(),
+            startsWith(Platform.isWindows ? "dpapi1:" : "raw1:"));
+        await expectFreshKey();
+      });
+    }
+
+    test('Windows：DPAPI 解不开（被改过、从别的电脑拷来）', () async {
+      if (!Platform.isWindows) return;
+      var broken = "dpapi1:${base64Encode(List.filled(64, 5))}";
+      await keyFile().writeAsString(broken);
+      await secrets.initAt(dir.path);
+      expect(badFile().readAsStringSync(), broken);
+      expect(keyFile().readAsStringSync(), startsWith("dpapi1:"));
+      await expectFreshKey();
+    });
+
+    test('密钥服务里存的不是密钥：换新密钥，那一项不删', () async {
+      DeviceSecrets.debugStore = store;
+      store.items["old"] = "c2hvcnQ=";
+      await keyFile().writeAsString("store1:old");
+      await secrets.initAt(dir.path, moveToStore: true);
+      expect(badFile().readAsStringSync(), "store1:old");
+      expect(store.items["old"], "c2hvcnQ=");
+      expect(store.deleted, isEmpty);
+      if (!Platform.isWindows) {
+        // 新密钥照样改存到密钥服务
+        expect(keyFile().readAsStringSync(), startsWith("store1:"));
+        expect(keyFile().readAsStringSync(), isNot("store1:old"));
+      }
+      await expectFreshKey();
+    });
+
+    test('密钥服务里存的不是 Base64：一样换新密钥', () async {
+      DeviceSecrets.debugStore = store;
+      store.items["old"] = "not base64!";
+      await keyFile().writeAsString("store1:old");
+      await secrets.initAt(dir.path);
+      expect(secrets.ready, isTrue);
+      expect(store.reads, 1, reason: "坏的值再试也一样，不重试");
+      expect(badFile().readAsStringSync(), "store1:old");
+      expect(store.items["old"], "not base64!");
+    });
+
+    test('密钥服务一时读不到不算坏：device.key 不动，不换密钥', () async {
+      DeviceSecrets.debugStore = store;
+      await keyFile().writeAsString("store1:missing");
+      await secrets.initAt(dir.path);
+      expect(secrets.ready, isFalse);
+      expect(keyFile().readAsStringSync(), "store1:missing");
+      expect(badFile().existsSync(), isFalse);
+    });
+
+    test('新密钥建不成：坏文件放回去，下次打开再试', () async {
+      await keyFile().writeAsString("garbage");
+      // 临时文件的位置被文件夹占着，新密钥写不进去
+      Directory("${keyFile().path}.tmp").createSync();
+      await secrets.initAt(dir.path);
+      expect(secrets.ready, isFalse);
+      expect(keyFile().readAsStringSync(), "garbage");
+      expect(badFile().existsSync(), isFalse);
+
+      Directory("${keyFile().path}.tmp").deleteSync();
+      await secrets.initAt(dir.path);
+      expect(badFile().readAsStringSync(), "garbage");
+      await expectFreshKey();
+    });
+
+    test('正常的密钥文件不受影响', () async {
+      await secrets.initAt(dir.path);
+      var saved = keyFile().readAsStringSync();
+      var sealed = secrets.protect(token);
+      secrets.useKeyForTest(null);
+      await secrets.initAt(dir.path);
+      expect(secrets.reveal(sealed), token);
+      expect(keyFile().readAsStringSync(), saved);
+      expect(badFile().existsSync(), isFalse);
+    });
+  });
+
   test('Windows：设备密钥用 DPAPI 加密保存，重新读出来是同一把', () async {
     if (!Platform.isWindows) return;
     var dir = await Directory.systemTemp.createTemp("sl_secret_");
@@ -176,4 +293,32 @@ void main() {
     await secrets.initAt(dir.path);
     expect(secrets.reveal(sealed), token);
   });
+}
+
+/// 代替钥匙串、Secret Service：存的是 Base64 文字，读的时候和真的一样解码
+/// （不是 Base64 时抛 FormatException）
+class _Store implements DeviceKeyStore {
+  final Map<String, String> items = {};
+  final deleted = <String>[];
+  var reads = 0;
+
+  @override
+  Future<Uint8List?> read(String id) async {
+    reads++;
+    var text = items[id];
+    if (text == null) return null;
+    return Uint8List.fromList(base64Decode(text));
+  }
+
+  @override
+  Future<bool> write(String id, Uint8List key) async {
+    items[id] = base64Encode(key);
+    return true;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    deleted.add(id);
+    items.remove(id);
+  }
 }

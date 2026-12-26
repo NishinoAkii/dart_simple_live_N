@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/capture/capture_flow.dart';
 import 'package:simple_live_app/app/capture/capture_meta.dart';
 import 'package:simple_live_app/app/capture/capture_settings.dart';
 import 'package:simple_live_app/app/capture/native_capture.dart';
+import 'package:simple_live_app/app/folder_access.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
@@ -72,7 +73,12 @@ class CaptureFolders {
   static Future<Directory> desktopDir() async {
     var custom = CaptureSettings.instance.saveDir.value;
     var candidates = <Future<Directory?> Function()>[
-      if (custom.isNotEmpty) () async => Directory(custom),
+      if (custom.isNotEmpty)
+        () async {
+          // macOS：按书签拿回权限
+          await FolderAccess.open(custom);
+          return Directory(custom);
+        },
       defaultDesktopDir,
       () async {
         var downloads = await getDownloadsDirectory();

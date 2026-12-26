@@ -14,12 +14,14 @@ import 'package:simple_live_app/services/chat_users/chat_users_service.dart';
 import 'package:simple_live_app/widgets/emote_text.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/superchat_card.dart';
+import 'package:simple_live_app/widgets/swipe_away.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 /// 视频左下角的 SC 和礼物：共用一个位置和队列，不进弹幕层。
 ///
 /// SC 每条弹出一次（最多 15 秒，不超过它剩下的时间）；
-/// 付费礼物弹出 5 秒，连击时更新数量，每来一次多显示 1 秒（最长 15 秒）
+/// 付费礼物弹出 5 秒，连击时更新数量，每来一次多显示 1 秒（最长 15 秒）。
+/// 左右滑动可以提前移走一张
 class PlayerNoticeOverlay extends StatefulWidget {
   final LiveRoomController controller;
   const PlayerNoticeOverlay({required this.controller, super.key});
@@ -56,6 +58,12 @@ class _PlayerNoticeOverlayState extends State<PlayerNoticeOverlay> {
       return;
     }
     _queue.pushGift(record, DateTime.now());
+    _tick(force: true);
+  }
+
+  /// 滑走了一张卡片
+  void _dismiss(String key) {
+    _queue.dismiss(key);
     _tick(force: true);
   }
 
@@ -117,7 +125,7 @@ class _PlayerNoticeOverlayState extends State<PlayerNoticeOverlay> {
             onHide: c.hideLinkMic,
           ),
         ),
-        // SC 和礼物卡片只是看的，点击照样落到视频上
+        // SC 和礼物卡片左右滑动可以移走；点击、上下滑动照样落到视频上
         for (var entry in _queue.shown)
           Padding(
             key: ValueKey(entry.key),
@@ -125,26 +133,30 @@ class _PlayerNoticeOverlayState extends State<PlayerNoticeOverlay> {
             child: CaptureLayerBox(
               scope: c.capture.scope,
               layer: entry.isGift ? CaptureLayer.gifts : CaptureLayer.superChat,
-              child: IgnorePointer(
-                child: _SlideIn(
-                  child: SizedBox(
-                    // 礼物卡片比 SC 窄一些，少挡画面
-                    width: entry.isGift ? 200 : 240,
-                    child: entry.isGift
-                        ? GiftNoticeCard(entry.gift!.gift)
-                        : Opacity(
-                            opacity: 0.65,
-                            child: SuperChatCard(
-                              entry.superChat!,
-                              remaining: c.superChatRemaining(entry.superChat!),
-                              showStatus: false,
-                              remark: ChatUsersService.remarkFor(
-                                c.site.id,
-                                userId: entry.superChat!.userId,
-                                name: entry.superChat!.userName,
+              child: SwipeAway(
+                onSwiped: () => _dismiss(entry.key),
+                child: IgnorePointer(
+                  child: _SlideIn(
+                    child: SizedBox(
+                      // 礼物卡片比 SC 窄一些，少挡画面
+                      width: entry.isGift ? 200 : 240,
+                      child: entry.isGift
+                          ? GiftNoticeCard(entry.gift!.gift)
+                          : Opacity(
+                              opacity: 0.65,
+                              child: SuperChatCard(
+                                entry.superChat!,
+                                remaining:
+                                    c.superChatRemaining(entry.superChat!),
+                                showStatus: false,
+                                remark: ChatUsersService.remarkFor(
+                                  c.site.id,
+                                  userId: entry.superChat!.userId,
+                                  name: entry.superChat!.userName,
+                                ),
                               ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
               ),

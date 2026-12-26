@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
 import 'package:lottie/lottie.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 
 class AppErrorWidget extends StatelessWidget {
   final Function()? onRefresh;
@@ -24,7 +25,7 @@ class AppErrorWidget extends StatelessWidget {
             ),
             AppStyle.vGap24,
             Text(
-              errorMsg.isEmpty ? "出错了，请稍后重试" : errorMsg,
+              errorMsg.isEmpty ? "出错了，请稍后重试".t : errorMsg,
               textAlign: TextAlign.center,
               style: AppStyle.textStyleWhite,
             ),

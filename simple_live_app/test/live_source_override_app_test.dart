@@ -1,5 +1,7 @@
 // 内置平台的直播源修正（doc/live_source_api.md §9）在 App 里：自带平台的类型不变、
 // 修正不显示成平台、安装确认写清楚替换了什么
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/settings/live_source/live_source_permission_dialog.dart';
@@ -70,5 +72,57 @@ void main() {
     expect(warn.length, 2);
     var restore = LiveSourceRestoreResult()..overrides.add("修正");
     expect(restore.summary, "直播源：1 个会替换内置平台，需要手动安装");
+  });
+
+  test("同步收到的修正和普通源一样列为待确认：不下载、不安装，确认时写明替换了什么，装好后移出", () async {
+    var root = Directory.systemTemp.createTempSync("live_source_fix_pending");
+    var manager = LiveSourceManager(
+      directory: "${root.path}/live_sources",
+      appVersion: "1.0.0",
+      fetchOverride: (url) async => throw StateError("不该下载：$url"),
+    );
+    await manager.init();
+    var service = LiveSourceService()
+      ..manager = manager
+      ..available.value = true;
+    try {
+      var result = await service.restoreSyncData(const LiveSourceSyncData(
+        sources: [
+          LiveSourceSyncEntry(
+            key: "fix",
+            name: "修正",
+            version: "1.0.0",
+            url: "https://example.com/fix.live.js",
+          ),
+        ],
+      ).toJson());
+      expect(result.pending, 1);
+      expect(result.overrides, isEmpty);
+      expect(result.summary, "直播源：1 个待确认，可在“我的 → 直播源订阅”中安装");
+      expect(service.pendingSources.single.key, "fix");
+      expect(manager.sites, isEmpty);
+      expect(service.activeOverrideOf("bilibili"), isNull);
+
+      // 确认框和手动安装时一样（从有签名的订阅下载到的）
+      var plan = LiveSourcePlan(
+        next: fixInfo(),
+        current: null,
+        publicKey: "A" * 43 + "=",
+        origin: "https://example.com/fix.live.js",
+        code: "// fix",
+      );
+      expect(plan.needsConfirmation, isTrue);
+      expect(
+        LiveSourcePermissionDialog.lines(plan).where((e) => e.warn).first.text,
+        "这个直播源会替换内置的 哔哩哔哩 的：开播状态、播放地址",
+      );
+      await service.applyPlan(plan, confirmed: true);
+      expect(service.pendingSources, isEmpty);
+      expect(service.activeOverrideOf("bilibili")?.key, "fix");
+    } finally {
+      await manager.dispose();
+      Sites.setScriptSites([]);
+      root.deleteSync(recursive: true);
+    }
   });
 }

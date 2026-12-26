@@ -25,9 +25,10 @@ simple_live_N is a modified version of [Simple Live](https://github.com/xiaoyaoc
 - Kick replays: watch the streamer's past broadcasts and clips in the room's Replays tab, with the chat shown alongside. You can take screenshots, record the screen and export danmaku while watching.
 - Sync between devices: follows, watch history, settings and live source subscriptions sync over WebDAV or the LAN, with times converted between time zones.
 - Danmaku in picture-in-picture: the floating window on Android and iOS can show danmaku, with its own style settings.
-- Windows multi-window: up to 6 live rooms at once, with video rendered directly through Direct3D 11 for lower CPU use.
-- Keyboard control: on desktop, the arrow keys move the selection, Enter opens it and Space opens its menu; in a live room they also switch the side panel tabs and followed rooms. Esc mutes every window at once, and on Windows it can also hide all windows.
+- Multiple windows: up to 6 live rooms at once on desktop; on Windows, video is rendered directly through Direct3D 11 for lower CPU use.
+- Keyboard control: on desktop, the arrow keys move the selection, Enter opens it and Space opens its menu; in a live room they also switch the side panel tabs and followed rooms. Esc mutes every window at once and can also hide all windows.
 - Interface languages: Simplified Chinese, Traditional Chinese and English built in; [translations](https://github.com/NishinoAkii/dart_simple_live_N-sources/blob/main/README.en.md) such as Japanese and Spanish can be downloaded in the app.
+- Android TV: Twitch, Kick, YouTube, WebDAV sync and live source subscriptions; the server and subscription URLs can be filled in from a phone by scanning a QR code on the TV. On TVs that play sound without picture, the app switches to ExoPlayer automatically.
 
 Twitch, Kick, YouTube and other platforms have also been added, as well as a Linux version. See [Releases](https://github.com/NishinoAkii/dart_simple_live_N/releases) for the changes in each version.
 
@@ -43,7 +44,7 @@ Twitch, Kick, YouTube and other platforms have also been added, as well as a Lin
 
 - Douyin
 
-- Twitch, Kick and YouTube (hidden on a new install; turn them on in the platform list under "Home settings")
+- Twitch, Kick and YouTube (hidden on a new install; turn them on in the platform list under "Home settings", or on TV under Settings → Interface → Platform)
 
 - Other platforms through live source subscriptions
 
@@ -75,8 +76,8 @@ Flutter: `3.50.0`
 | Windows 7 | Windows 7 SP1 (64-bit) uses a separate Windows 7 package, which also needs the Microsoft Visual C++ Redistributable (x64). It has no system notifications for go-live alerts and no system sharing, draws video in a more compatible way that uses more CPU, and has not been tested on a real Windows 7 machine. The Windows 7 package keeps the features of 1.24.0 and only gets bug fixes from now on. Build instructions: [`windows7/README.md`](windows7/README.md) (in Chinese). |
 | Android, Android TV | Android 7.0 or later. |
 | iOS | iOS 15.0 or later. |
-| macOS | macOS 12.0 or later. |
-| Linux | x64, Ubuntu 24.04, Debian 13 or a similarly recent distribution (needs libmpv.so.2). Install libmpv; on Ubuntu and Debian, run `sudo apt install libmpv-dev mpv`. Unpack the archive and run `simple_live_app`. |
+| macOS | macOS 12.0 or later. The package is not notarized; if macOS blocks it on first open, click Open Anyway in System Settings → Privacy & Security. |
+| Linux | x64, Ubuntu 24.04, Debian 13 or a similarly recent distribution (needs libmpv.so.2). Install libmpv; on Ubuntu and Debian, run `sudo apt install libmpv-dev mpv`. Unpack the archive and run `simple_live_app`. Optional packages are curl, xdg-utils, wl-clipboard or xclip, libsecret-tools, libwebkit2gtk-4.1-0 and Chinese fonts; README.txt in the archive explains what each is for. The app runs through X11 by default; to run directly on Wayland, set `SIMPLE_LIVE_WAYLAND=1`. |
 
 ## References
 

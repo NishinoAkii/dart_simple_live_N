@@ -561,11 +561,16 @@ class AppSettingsController extends GetxController
     _saveScoped(LocalStorageService.kDanmuStrokeWidth, e);
   }
 
+  /// 弹幕字重（FontWeight.values 的下标）
   var danmuFontWeight = 4.obs;
   void setDanmuFontWeight(int e) {
     danmuFontWeight.value = e;
     _saveScoped(LocalStorageService.kDanmuFontWeight, e);
   }
+
+  /// 交给弹幕层的字重：旧版本的“极粗”（9）或同步来的值可能超出
+  /// FontWeight.values，限制在 0～8
+  int get danmakuFontWeight => danmuFontWeight.value.clamp(0, 8);
 
   /// 弹幕和聊天栏把表情显示为图片，关闭后显示为文字（如“[doge]”）
   var danmuEmoteImage = true.obs;

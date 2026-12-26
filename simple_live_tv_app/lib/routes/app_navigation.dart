@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_tv_app/app/constant.dart';
 import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 import 'package:simple_live_tv_app/modules/category/category_controller.dart';
 import 'package:simple_live_tv_app/routes/route_path.dart';
 import 'package:simple_live_tv_app/services/bilibili_account_service.dart';
@@ -19,7 +20,7 @@ class AppNavigator {
         AppSettingsController.instance.bilibiliLoginTip.value) {
       await toBiliBiliLogin();
       if (!BiliBiliAccountService.instance.logined.value) {
-        SmartDialog.showToast("未完成登录");
+        SmartDialog.showToast("未完成登录".t);
         return;
       }
     }

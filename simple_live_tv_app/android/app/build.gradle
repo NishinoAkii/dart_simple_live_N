@@ -70,3 +70,12 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // ExoPlayer 播放内核（ExoLivePlayer.kt）：media_kit 出问题时换用。FLV 的解析（FlvExtractor）
+    // 在 media3-exoplayer 带的 media3-extractor 里，HLS 要单独的模块。版本同 video_player_android 2.10
+    implementation "androidx.media3:media3-exoplayer:1.9.2"
+    implementation "androidx.media3:media3-exoplayer-hls:1.9.2"
+    // 应用内更新的 FileProvider（AppUpdate.kt），和手机版同一个版本
+    implementation "androidx.core:core:1.16.0"
+}

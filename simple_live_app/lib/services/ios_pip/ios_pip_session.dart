@@ -685,7 +685,7 @@ class IosPipSession {
       "opacity": settings.danmuOpacity.value,
       "area": settings.danmuArea.value,
       "strokeWidth": settings.danmuStrokeWidth.value,
-      "fontWeight": settings.danmuFontWeight.value,
+      "fontWeight": settings.danmakuFontWeight,
       "pipEnabled": settings.iosPipDanmaku.value,
       "pipLines": settings.iosPipDanmakuLines.value,
       "pipFrameRate": settings.iosPipFrameRate.value,

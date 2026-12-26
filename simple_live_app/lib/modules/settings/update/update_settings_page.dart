@@ -126,7 +126,7 @@ class UpdateSettingsPage extends StatelessWidget {
                     onTap: _editCustomMirror,
                   ),
                 ),
-                // iOS：交给哪个应用安装；Windows：回到上一个版本（有备份时才显示）
+                // iOS：交给哪个应用安装；Windows、Linux：回到上一个版本（有备份时才显示）
                 const IosInstallTargetTile(dividerAbove: true),
                 const RollbackTile(dividerAbove: true),
               ],

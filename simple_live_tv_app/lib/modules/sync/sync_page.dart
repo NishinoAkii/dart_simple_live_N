@@ -4,9 +4,12 @@ import 'package:get/get.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
+import 'package:simple_live_tv_app/modules/sync/remote_sync/webdav/webdav_page.dart';
 import 'package:simple_live_tv_app/modules/sync/sync_controller.dart';
 import 'package:simple_live_tv_app/services/signalr_service.dart';
 import 'package:simple_live_tv_app/services/sync_service.dart';
+import 'package:simple_live_tv_app/services/webdav_sync_service.dart';
 import 'package:simple_live_tv_app/widgets/app_scaffold.dart';
 import 'package:simple_live_tv_app/widgets/button/highlight_button.dart';
 
@@ -26,7 +29,7 @@ class SyncPage extends GetView<SyncController> {
               HighlightButton(
                 focusNode: AppFocusNode(),
                 iconData: Icons.arrow_back,
-                text: "返回",
+                text: "返回".t,
                 autofocus: true,
                 onTap: () {
                   Get.back();
@@ -34,13 +37,23 @@ class SyncPage extends GetView<SyncController> {
               ),
               AppStyle.hGap32,
               Text(
-                "数据同步",
+                "数据同步".t,
                 style: AppStyle.titleStyleWhite.copyWith(
                   fontSize: 36.w,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const Spacer(),
+              if (WebDavSyncService.registered)
+                HighlightButton(
+                  focusNode: AppFocusNode(),
+                  iconData: Icons.cloud_sync_outlined,
+                  text: "WebDAV 同步".t,
+                  onTap: () {
+                    WebDavPage.open();
+                  },
+                ),
+              AppStyle.hGap48,
             ],
           ),
           AppStyle.vGap24,
@@ -53,7 +66,7 @@ class SyncPage extends GetView<SyncController> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        "远程同步",
+                        "远程同步".t,
                         style: AppStyle.titleStyleWhite.copyWith(
                           fontSize: 32.w,
                           fontWeight: FontWeight.bold,
@@ -84,7 +97,7 @@ class SyncPage extends GetView<SyncController> {
                               SignalRConnectionState.connected,
                           child: Text.rich(
                             TextSpan(
-                              text: '房间号：',
+                              text: '房间号：'.t,
                               children: [
                                 TextSpan(
                                   text: controller.currentRoomId.value,
@@ -103,7 +116,7 @@ class SyncPage extends GetView<SyncController> {
                           visible: controller.state.value ==
                               SignalRConnectionState.disconnected,
                           child: Text(
-                            '连接已断开，请尝试重进此页面',
+                            '连接已断开，请尝试重进此页面'.t,
                             style: AppStyle.textStyleWhite,
                             textAlign: TextAlign.center,
                           ),
@@ -114,7 +127,7 @@ class SyncPage extends GetView<SyncController> {
                           visible: controller.state.value ==
                               SignalRConnectionState.connecting,
                           child: Text(
-                            '正在创建房间...',
+                            '正在创建房间…'.t,
                             style: AppStyle.textStyleWhite,
                             textAlign: TextAlign.center,
                           ),
@@ -126,7 +139,9 @@ class SyncPage extends GetView<SyncController> {
                           visible: controller.state.value ==
                               SignalRConnectionState.connected,
                           child: Text(
-                            "${controller.countDown}秒后将自动关闭服务\n请扫描二维码或输入房间号进行连接",
+                            "{countDown} 秒后自动关闭服务\n请扫描二维码或输入房间号连接".tf({
+                              "countDown": controller.countDown.value,
+                            }),
                             style: AppStyle.textStyleWhite,
                             textAlign: TextAlign.center,
                           ),
@@ -147,7 +162,7 @@ class SyncPage extends GetView<SyncController> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        "局域网同步",
+                        "局域网同步".t,
                         style: AppStyle.titleStyleWhite.copyWith(
                           fontSize: 32.w,
                           fontWeight: FontWeight.bold,
@@ -176,7 +191,12 @@ class SyncPage extends GetView<SyncController> {
                         () => Visibility(
                           visible: SyncService.instance.httpRunning.value,
                           child: Text(
-                            '服务已启动：${SyncService.instance.ipAddress.value.split(';').map((e) => '$e:${SyncService.httpPort}').join('；')}',
+                            '本机地址：{map}'.tf({
+                              "map": SyncService.instance.ipAddress.value
+                                  .split(';')
+                                  .map((e) => '$e:${SyncService.httpPort}')
+                                  .join("；".t),
+                            }),
                             style: AppStyle.textStyleWhite,
                             textAlign: TextAlign.center,
                           ),
@@ -186,7 +206,10 @@ class SyncPage extends GetView<SyncController> {
                         () => Visibility(
                           visible: !SyncService.instance.httpRunning.value,
                           child: Text(
-                            'HTTP服务未启动：${SyncService.instance.httpErrorMsg}，请尝试重启应用',
+                            '同步服务没有启动（{httpErrorMsg}），可以重启 App 试试'.tf({
+                              "httpErrorMsg":
+                                  SyncService.instance.httpErrorMsg.value,
+                            }),
                             style: AppStyle.textStyleWhite,
                             textAlign: TextAlign.center,
                           ),
@@ -197,7 +220,7 @@ class SyncPage extends GetView<SyncController> {
                         () => Visibility(
                           visible: SyncService.instance.httpRunning.value,
                           child: Text(
-                            "请扫描二维码或输入IP地址进行连接\n建立连接后可在APP端选择需要同步至TV端的数据",
+                            "请扫描二维码或输入IP地址进行连接\n建立连接后可在APP端选择需要同步至TV端的数据".t,
                             style: AppStyle.textStyleWhite,
                             textAlign: TextAlign.center,
                           ),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:simple_live_app/app/windows_version.dart';
 import 'package:simple_live_app/services/app_update/installers/android_installer.dart';
 import 'package:simple_live_app/services/app_update/installers/ios_installer.dart';
+import 'package:simple_live_app/services/app_update/installers/linux_installer.dart';
 import 'package:simple_live_app/services/app_update/installers/macos_installer.dart';
 import 'package:simple_live_app/services/app_update/installers/windows_installer.dart';
 import 'package:simple_live_app/services/app_update/release_models.dart';
@@ -17,6 +18,9 @@ UpdateInstaller? currentInstaller() {
   }
   if (Platform.isMacOS) {
     return MacosInstaller();
+  }
+  if (Platform.isLinux) {
+    return LinuxInstaller();
   }
   if (Platform.isAndroid) {
     // 先读设备的 ABI，挑 APK 时用（读到之前按当前进程的 ABI）

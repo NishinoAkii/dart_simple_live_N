@@ -10,7 +10,7 @@ String danmakuConnectFailedText(Object error) {
   if (!"$error".contains("CERTIFICATE_VERIFY_FAILED")) {
     return text;
   }
-  return "$text\n${"证书校验没有通过，常见原因是 DNS 被污染，请检查代理的 DNS 设置".t}";
+  return "$text\n${"证书校验没有通过，常见原因是 DNS 被污染，请检查网络的 DNS 设置".t}";
 }
 
 enum SocketStatus { connected, failed, closed }

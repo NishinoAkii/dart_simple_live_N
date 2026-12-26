@@ -48,6 +48,12 @@ abstract final class DouyuCookie {
     return _join(merged.values);
   }
 
+  /// 去掉名为 [name] 的项（名字不分大小写），其余的位置不变
+  static String remove(String cookie, String name) {
+    var key = name.toLowerCase();
+    return _join(_entries(cookie).where((e) => e.key.toLowerCase() != key));
+  }
+
   /// Set-Cookie 头里每一条开头的“名=值”，连成一个 Cookie 串
   static String fromSetCookie(Iterable<String>? headers) {
     var pairs = <String>[];
@@ -62,12 +68,16 @@ abstract final class DouyuCookie {
 
   /// 登录 Cookie 是否已经过期：看 acf_jwt_token 的 exp，没有这一项或读不出来都算过期
   static bool expired(String cookie, {DateTime? now}) {
-    var exp = _expiry(read(cookie, 'acf_jwt_token'));
+    var exp = expiry(cookie);
     if (exp == null) {
       return true;
     }
     return (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000 >= exp;
   }
+
+  /// 登录 Cookie 什么时候过期：acf_jwt_token 的 exp（秒），没有或读不出来时为 null。
+  /// 同一次登录的两份 Cookie，过期得晚的是后续期的
+  static int? expiry(String cookie) => _expiry(read(cookie, 'acf_jwt_token'));
 
   static int? _expiry(String jwt) {
     var parts = jwt.split('.');

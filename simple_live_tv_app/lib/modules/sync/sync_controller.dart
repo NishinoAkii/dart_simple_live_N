@@ -8,11 +8,13 @@ import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
 import 'package:simple_live_tv_app/app/event_bus.dart';
 import 'package:simple_live_tv_app/app/log.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 import 'package:simple_live_tv_app/models/db/follow_user.dart';
 import 'package:simple_live_tv_app/models/db/history.dart';
 import 'package:simple_live_tv_app/services/bilibili_account_service.dart';
 import 'package:simple_live_tv_app/services/db_service.dart';
 import 'package:simple_live_tv_app/services/signalr_service.dart';
+import 'package:simple_live_tv_app/services/sync_compat.dart';
 
 class SyncController extends BaseController {
   final SignalRService signalR = SignalRService();
@@ -56,7 +58,7 @@ class SyncController extends BaseController {
         Get.back();
       }
     } catch (e) {
-      SmartDialog.showToast("创建房间失败");
+      SmartDialog.showToast("创建房间失败".t);
       Get.back();
     }
   }
@@ -78,7 +80,7 @@ class SyncController extends BaseController {
       state.value = event;
     });
     _roomDestroyedSubscription = signalR.onRoomDestroyedStream.listen((roomId) {
-      SmartDialog.showToast("房间已被销毁");
+      SmartDialog.showToast("房间已被销毁".t);
       Get.back();
     });
     _roomUserUpdatedSubscription = signalR.onRoomUserUpdatedStream.listen(
@@ -102,31 +104,37 @@ class SyncController extends BaseController {
 
   void onReceiveFavorite(bool overlay, String data) async {
     try {
-      var jsonBody = json.decode(data);
+      // 先全部解析，解析出错时本地一条不动
+      var users = [
+        for (var item in json.decode(data) as List) FollowUser.fromJson(item),
+      ];
       if (overlay) {
-        await DBService.instance.followBox.clear();
+        // 远程房间只发四个国内平台的关注（同手机版）：外网平台、直播源平台的关注留着，
+        // 否则清掉以后 WebDAV 上传会把它们从其他设备上也删掉
+        await SyncCompat.clearFollows(includeExt: false);
       }
-      for (var item in jsonBody) {
-        var user = FollowUser.fromJson(item);
+      for (var user in users) {
         await DBService.instance.followBox.put(user.id, user);
       }
-      SmartDialog.showToast('已同步关注用户列表');
+      SmartDialog.showToast('已同步关注用户列表'.t);
       EventBus.instance.emit(Constant.kUpdateFollow, 0);
-      SmartDialog.showToast("已同步关注列表");
+      SmartDialog.showToast("已同步关注列表".t);
     } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
+      SmartDialog.showToast("同步失败：{e}".tf({"e": e}));
       Log.logPrint(e);
     }
   }
 
   void onReceiveHistory(bool overlay, String data) async {
     try {
-      var jsonBody = json.decode(data);
+      var histories = [
+        for (var item in json.decode(data) as List) History.fromJson(item),
+      ];
       if (overlay) {
-        await DBService.instance.historyBox.clear();
+        // 同关注：只清四个国内平台的
+        await SyncCompat.clearHistories(includeExt: false);
       }
-      for (var item in jsonBody) {
-        var history = History.fromJson(item);
+      for (var history in histories) {
         if (DBService.instance.historyBox.containsKey(history.id)) {
           var old = DBService.instance.historyBox.get(history.id);
           //如果本地的更新时间比较新，就不更新
@@ -136,10 +144,10 @@ class SyncController extends BaseController {
         }
         await DBService.instance.addOrUpdateHistory(history);
       }
-      SmartDialog.showToast('已同步历史记录');
+      SmartDialog.showToast('已同步历史记录'.t);
       EventBus.instance.emit(Constant.kUpdateHistory, 0);
     } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
+      SmartDialog.showToast("同步失败：{e}".tf({"e": e}));
       Log.logPrint(e);
     }
   }
@@ -153,9 +161,9 @@ class SyncController extends BaseController {
       for (var item in jsonBody) {
         AppSettingsController.instance.addShieldList(item);
       }
-      SmartDialog.showToast('已同步屏蔽词');
+      SmartDialog.showToast('已同步屏蔽词'.t);
     } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
+      SmartDialog.showToast("同步失败：{e}".tf({"e": e}));
       Log.logPrint(e);
     }
   }
@@ -166,9 +174,9 @@ class SyncController extends BaseController {
       var cookie = jsonBody['cookie'];
       BiliBiliAccountService.instance.setCookie(cookie);
       BiliBiliAccountService.instance.loadUserInfo();
-      SmartDialog.showToast('已同步哔哩哔哩账号');
+      SmartDialog.showToast('已同步哔哩哔哩账号'.t);
     } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
+      SmartDialog.showToast("同步失败：{e}".tf({"e": e}));
       Log.logPrint(e);
     }
   }

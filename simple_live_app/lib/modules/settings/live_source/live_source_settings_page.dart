@@ -5,6 +5,7 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/mine/account/live_source_login.dart';
 import 'package:simple_live_app/modules/settings/live_source/live_source_permission_dialog.dart';
 import 'package:simple_live_app/modules/settings/live_source/live_source_settings_controller.dart';
+import 'package:simple_live_app/services/live_source_service.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
@@ -60,6 +61,11 @@ class LiveSourceSettingsPage extends GetView<LiveSourceSettingsController> {
                 ],
               ),
             ),
+            // 局域网、WebDAV 同步收到的订阅和源：用户确认后再添加、安装
+            if (_pendingCount > 0) ...[
+              _buildTitle("待确认（{count}）".tf({"count": _pendingCount})),
+              _buildPending(context),
+            ],
             _buildTitle("已安装（{sitesCount}）".tf({"sitesCount": controller.service.sites.length})),
             _buildInstalled(context),
             _buildTitle("订阅（{subscriptionsCount}）".tf({"subscriptionsCount": controller.service.subscriptions.length})),
@@ -98,6 +104,106 @@ class LiveSourceSettingsPage extends GetView<LiveSourceSettingsController> {
           title: Text("直播源功能不可用".t),
           subtitle: Text(reason.isEmpty ? "正在加载…".t : reason, style: _grey),
         ),
+      ),
+    );
+  }
+
+  int get _pendingCount =>
+      controller.service.pendingSubscriptions.length +
+      controller.service.pendingSources.length;
+
+  /// 先列订阅，再列源；订阅用订阅卡片的图标，源用插件图标，一眼分得开
+  Widget _buildPending(BuildContext context) {
+    var children = <Widget>[
+      ListTile(
+        title: Text("同步收到的订阅和直播源需要确认，不会自动添加".t, style: _grey),
+      ),
+    ];
+    for (var entry in controller.service.pendingSubscriptions) {
+      children.add(AppStyle.divider);
+      children.add(_buildPendingSubscription(context, entry));
+    }
+    for (var entry in controller.service.pendingSources) {
+      children.add(AppStyle.divider);
+      children.add(_buildPendingItem(context, entry));
+    }
+    return SettingsCard(child: Column(children: children));
+  }
+
+  Widget _buildPendingSubscription(
+    BuildContext context,
+    LiveSourcePendingSubscription entry,
+  ) {
+    return ListTile(
+      contentPadding: AppStyle.edgeInsetsL16.copyWith(right: 4),
+      leading: const Icon(Icons.rss_feed),
+      title: Text(
+        entry.name.isEmpty ? entry.url : entry.name,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: entry.name.isEmpty
+          ? null
+          : Text(
+              entry.url,
+              style: _grey,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+      onTap: () => controller.addPendingSubscription(entry),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilledButton.tonal(
+            onPressed: () => controller.addPendingSubscription(entry),
+            child: Text("添加".t),
+          ),
+          IconButton(
+            tooltip: "忽略".t,
+            onPressed: () => controller.ignorePendingSubscription(entry),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingItem(BuildContext context, LiveSourceSyncEntry entry) {
+    return ListTile(
+      contentPadding: AppStyle.edgeInsetsL16.copyWith(right: 4),
+      leading: const Icon(Icons.extension_outlined),
+      title: Text(entry.displayName),
+      onTap: () => controller.installPending(entry),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            entry.version.isEmpty
+                ? entry.key
+                : "${entry.version} · ${entry.key}",
+            style: _grey,
+          ),
+          Text(
+            entry.url,
+            style: _grey,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilledButton.tonal(
+            onPressed: () => controller.installPending(entry),
+            child: Text("安装".t),
+          ),
+          IconButton(
+            tooltip: "忽略".t,
+            onPressed: () => controller.ignorePending(entry),
+            icon: const Icon(Icons.close),
+          ),
+        ],
       ),
     );
   }

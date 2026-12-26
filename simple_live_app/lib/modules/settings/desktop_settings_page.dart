@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -82,10 +84,13 @@ class ShortcutSettingsSection extends StatelessWidget {
                 AppStyle.divider,
                 SettingsMenu<QuickMuteMode>(
                   title: "一键静音方式".t,
-                  subtitle: DesktopShortcuts.canHide
-                      ? "在所有页面生效，再按一次取消静音。最小化时所有窗口从任务栏隐藏，10 秒内再按一次恢复，之后重新打开程序即可恢复。"
-                          .t
-                      : "在所有页面生效，再按一次取消静音。".t,
+                  subtitle: !DesktopShortcuts.canHide
+                      ? "在所有页面生效，再按一次取消静音。".t
+                      : Platform.isMacOS
+                          ? "在所有页面生效，再按一次取消静音。最小化时所有窗口从程序坞隐藏，10 秒内再按一次恢复，之后重新打开程序即可恢复。"
+                              .t
+                          : "在所有页面生效，再按一次取消静音。最小化时所有窗口从任务栏隐藏，10 秒内再按一次恢复，之后重新打开程序即可恢复。"
+                              .t,
                   value: shortcuts.quickMuteNow,
                   valueMap: {
                     QuickMuteMode.mute: "静音".t,
@@ -483,7 +488,7 @@ class MultiWindowSettingsSection extends StatelessWidget {
   }
 }
 
-/// 显卡偏好（只有 Windows）
+/// 显卡偏好（Windows、Linux）
 class GpuSettingsSection extends StatelessWidget {
   final bool? visible;
   const GpuSettingsSection({this.visible, super.key});

@@ -1,0 +1,56 @@
+{
+  "url": "https://api.github.com/repos/NishinoAkii/dart_simple_live_N/releases/260000001",
+  "html_url": "https://github.com/NishinoAkii/dart_simple_live_N/releases/tag/v1.25.0",
+  "id": 260000001,
+  "tag_name": "v1.25.0",
+  "name": "1.25.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-11-20T08:00:00Z",
+  "published_at": "2026-11-20T08:05:00Z",
+  "assets": [
+    {
+      "url": "https://api.github.com/repos/NishinoAkii/dart_simple_live_N/releases/assets/310000001",
+      "name": "SimpleLive-v1.25.0-b52-1a2b3c4-windows-x64.zip",
+      "size": 52428800,
+      "digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "browser_download_url": "https://github.com/NishinoAkii/dart_simple_live_N/releases/download/v1.25.0/SimpleLive-v1.25.0-b52-1a2b3c4-windows-x64.zip"
+    },
+    {
+      "url": "https://api.github.com/repos/NishinoAkii/dart_simple_live_N/releases/assets/310000002",
+      "name": "SimpleLive-v1.25.0-b52-1a2b3c4-android-arm64-v8a.apk",
+      "size": 31457280,
+      "digest": "sha256:60303AE22B998861BCE3B28F33EEC1BE758A213C86C93C076DBE9F558C11C752",
+      "browser_download_url": "https://github.com/NishinoAkii/dart_simple_live_N/releases/download/v1.25.0/SimpleLive-v1.25.0-b52-1a2b3c4-android-arm64-v8a.apk"
+    },
+    {
+      "url": "https://api.github.com/repos/NishinoAkii/dart_simple_live_N/releases/assets/310000003",
+      "name": "SimpleLive-v1.25.0-b52-1a2b3c4-android-armeabi-v7a.apk",
+      "size": 29360128,
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "browser_download_url": "https://github.com/NishinoAkii/dart_simple_live_N/releases/download/v1.25.0/SimpleLive-v1.25.0-b52-1a2b3c4-android-armeabi-v7a.apk"
+    },
+    {
+      "url": "https://api.github.com/repos/NishinoAkii/dart_simple_live_N/releases/assets/310000004",
+      "name": "SimpleLive-v1.25.0-b52-1a2b3c4-android-tv-arm64-v8a.apk",
+      "size": 30408704,
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "browser_download_url": "https://github.com/NishinoAkii/dart_simple_live_N/releases/download/v1.25.0/SimpleLive-v1.25.0-b52-1a2b3c4-android-tv-arm64-v8a.apk"
+    },
+    {
+      "url": "https://api.github.com/repos/NishinoAkii/dart_simple_live_N/releases/assets/310000005",
+      "name": "SimpleLive-v1.25.0-b52-1a2b3c4-android-tv-armeabi-v7a.apk",
+      "size": 28311552,
+      "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "browser_download_url": "https://github.com/NishinoAkii/dart_simple_live_N/releases/download/v1.25.0/SimpleLive-v1.25.0-b52-1a2b3c4-android-tv-armeabi-v7a.apk"
+    },
+    {
+      "url": "https://api.github.com/repos/NishinoAkii/dart_simple_live_N/releases/assets/310000006",
+      "name": "SHA256SUMS.txt",
+      "size": 600,
+      "digest": null,
+      "browser_download_url": "https://github.com/NishinoAkii/dart_simple_live_N/releases/download/v1.25.0/SHA256SUMS.txt"
+    }
+  ],
+  "body": "## 1.25.0（12500）\n\n新功能\n\n- 应用内更新：启动时检查新版本\n  - 可以选下载源\n- **电视版** 也能更新\n\n修复\n\n- [某个问题](https://example.com/issues/1)\n"
+}

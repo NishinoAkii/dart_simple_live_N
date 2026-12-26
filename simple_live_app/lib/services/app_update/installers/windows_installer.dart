@@ -137,12 +137,9 @@ class WindowsUpdatePlan {
 }
 
 /// 回退用的备份
-class WindowsBackup {
-  final String dir;
-
-  /// 备份的版本号（文件夹名）
-  final String version;
-  const WindowsBackup(this.dir, this.version);
+class WindowsBackup extends UpdateBackup {
+  /// [version] 是备份的版本号（文件夹名）
+  const WindowsBackup(super.dir, super.version);
 }
 
 /// Windows。压缩包解压出来的：下载 zip，问是否现在安装，写一个 PowerShell 脚本并启动它；

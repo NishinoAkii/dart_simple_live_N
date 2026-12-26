@@ -53,6 +53,9 @@ class NoticeQueue {
   final Set<String> _seen = {};
   final Map<GiftRecord, NoticeEntry> _gifts = Map.identity();
 
+  /// 被滑走的礼物：之后的连击不再弹出
+  final Expando<bool> _swiped = Expando("NoticeQueue.swiped");
+
   /// 新收到的 SC（同一条只排一次）
   void pushSuperChat(LiveSuperChatMessage sc, String key) {
     if (!_seen.add("sc:$key")) {
@@ -63,6 +66,9 @@ class NoticeQueue {
 
   /// 新的礼物或连击更新
   void pushGift(GiftRecord record, DateTime now) {
+    if (_swiped[record] == true) {
+      return;
+    }
     var entry = _gifts[record];
     if (entry != null) {
       var hideAt = entry.hideAt;
@@ -134,6 +140,17 @@ class NoticeQueue {
     }
     shown.removeWhere(test);
     queued.removeWhere(test);
+  }
+
+  /// 用户左右滑走了一张卡片：收起，空出的位置给排队的。
+  /// SC 本来就只显示一次；礼物之后的连击也不再弹出
+  void dismiss(String key) {
+    for (var e in [...shown, ...queued]) {
+      if (e.key == key && e.isGift) {
+        _swiped[e.gift!] = true;
+      }
+    }
+    removeWhere((e) => e.key == key);
   }
 
   void clear() {

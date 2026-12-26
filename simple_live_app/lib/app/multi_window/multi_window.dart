@@ -72,7 +72,9 @@ enum BackgroundTask {
 ///   （[WindowSetRecorder]）。设置只能查看。
 ///   不启动 [secondarySkips] 里的后台功能，日志单独写一个文件。
 ///
-/// 只在 Windows 上开放：摆放按 Windows 的物理像素算，别的系统没有试过
+/// Windows、macOS、Linux 上开放。位置按 Windows 的物理像素记，macOS、Linux 的坐标本来就是
+/// 全局的逻辑坐标，按缩放 1 记（[WindowMemory.windowScale]）。macOS 的副窗口是本程序另开的实例
+/// （[SecondaryProcess]），Linux 的摆放要在 X11 下（Wayland 不让程序自己摆窗口）
 class MultiWindow {
   MultiWindow._();
 
@@ -89,7 +91,8 @@ class MultiWindow {
   static bool? debugSupported;
 
   static bool get supported =>
-      debugSupported ?? (!kIsWeb && Platform.isWindows);
+      debugSupported ??
+      (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux));
 
   /// 能不能开新窗口（只有主窗口能开）
   static bool get canOpen => supported && !isSecondary;
@@ -113,6 +116,9 @@ class MultiWindow {
   // ---------------------------------------------------------------------
 
   static MainWindowLink? link;
+
+  /// 主窗口：副窗口转来的链接（[WindowServer.onOpen]），由 OpenLinkService 接
+  static void Function(String? text)? onOpenFromWindow;
 
   /// 主窗口不在了（副窗口顶上显示提示）
   static final mainGone = false.obs;
@@ -186,7 +192,7 @@ class MultiWindow {
       await windowManager.center();
       return;
     }
-    var outer = FrameInsets.estimate(launch!.scale).outerOf(bounds);
+    var outer = FrameInsets.platform(launch!.scale).outerOf(bounds);
     await windowManager.setBounds(_toLogical(outer));
   }
 
@@ -304,10 +310,8 @@ class MultiWindow {
         windowFull: windowFull, pinned: pinned, chatCollapsed: chatCollapsed)));
   }
 
-  static double _dpr() =>
-      WidgetsBinding
-          .instance.platformDispatcher.implicitView?.devicePixelRatio ??
-      1.0;
+  /// window_manager 的坐标换物理像素的倍数（macOS、Linux 为 1）
+  static double _dpr() => WindowMemory.windowScale;
 
   static Rect _toLogical(Rect physical) {
     var r = _dpr();
@@ -788,10 +792,22 @@ typedef _WaitNative = Uint32 Function(IntPtr, Uint32);
 typedef _WaitDart = int Function(int, int);
 
 /// 副窗口：主窗口的进程还在不在。Windows 上一启动就打开它的进程句柄（只要等待的权限），
-/// 之后不等待地查一下有没有退出
+/// 之后不等待地查一下有没有退出。Linux 看 /proc 里有没有这个进程、是不是本程序；
+/// macOS 问 runner（[SecondaryProcess.isRunning]），[alive] 返回上一次问到的，同时再问一次
 class MainProcess {
-  MainProcess(int pid) {
-    if (pid <= 0 || !Platform.isWindows) {
+  MainProcess(this._pid) {
+    if (_pid <= 0) {
+      return;
+    }
+    if (Platform.isLinux) {
+      _probe = _linuxAlive;
+      return;
+    }
+    if (Platform.isMacOS) {
+      _probe = _macAlive;
+      return;
+    }
+    if (!Platform.isWindows) {
       return;
     }
     try {
@@ -808,11 +824,46 @@ class MainProcess {
     }
   }
 
+  final int _pid;
   _WaitDart? _wait;
   int _handle = 0;
+  bool? Function()? _probe;
+
+  /// macOS：上一次问到的；正在问
+  bool? _macLast;
+  bool _macAsking = false;
+
+  bool? _linuxAlive() {
+    try {
+      var exe = Link("/proc/$_pid/exe");
+      if (!Directory("/proc/$_pid").existsSync()) {
+        return false;
+      }
+      // 编号被别的程序重用了：不是本程序就算主窗口已经退出
+      return exe.resolveSymbolicLinksSync() ==
+          File(Platform.resolvedExecutable).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      // 进程刚好退出，或者读不了 exe（权限）
+      return Directory("/proc/$_pid").existsSync() ? null : false;
+    }
+  }
+
+  bool? _macAlive() {
+    if (!_macAsking) {
+      _macAsking = true;
+      unawaited(SecondaryProcess.isRunning(_pid).then((value) {
+        _macLast = value;
+      }).whenComplete(() => _macAsking = false));
+    }
+    return _macLast;
+  }
 
   /// true 还在，false 已经退出，null 查不了
   bool? get alive {
+    var probe = _probe;
+    if (probe != null) {
+      return probe();
+    }
     var wait = _wait;
     if (wait == null) {
       return null;
@@ -963,7 +1014,7 @@ class _PlacementReporter with WindowListener {
         visible = frame.$2;
       } else {
         visible =
-            FrameInsets.estimate(scale).visibleOf(await WindowMemory.bounds());
+            FrameInsets.platform(scale).visibleOf(await WindowMemory.bounds());
       }
       var rect = Rect.fromLTWH(
           visible.left.roundToDouble(),
@@ -1009,6 +1060,8 @@ class WindowHost {
     // 一键静音：副窗口里按的交给这里；静音时新开的副窗口一连上也静音
     server.onQuickMute = () => QuickMute.instance.pressedInSub();
     server.quickMuteNow = () => QuickMute.instance.active.value;
+    // macOS：系统交给副窗口那个实例的链接、“又打开了程序”
+    server.onOpen = (text) => MultiWindow.onOpenFromWindow?.call(text);
     // 主窗口置顶、取消置顶：开着的副窗口都跟着变；主窗口的也记在开着的这一组里
     _pinWorker = ever<bool>(WindowPin.instance.pinned, (value) {
       server.setPin(value);
@@ -1051,7 +1104,7 @@ class WindowHost {
       return;
     }
     _minimizedTogether = false;
-    var main = (window ?? Win32WindowShow.open)();
+    var main = (window ?? ownWindow)();
     main?.allowForeground();
     server.setMinimized(false);
     if (main == null) {
@@ -1119,17 +1172,16 @@ class WindowHost {
     return null;
   }
 
-  /// 屏幕（可用区域，物理像素）、主窗口的位置（物理像素）和它所在屏幕的缩放
+  /// 屏幕（可用区域，物理像素）、主窗口的位置（物理像素）和它所在屏幕的缩放。
+  /// macOS、Linux 的坐标本来就是全局的逻辑坐标，缩放都按 1（[WindowMemory.windowScale]）
   Future<({List<ScreenArea> screens, Rect main, double dpr})> _screens() async {
-    var dpr = WidgetsBinding
-            .instance.platformDispatcher.implicitView?.devicePixelRatio ??
-        1.0;
+    var dpr = WindowMemory.windowScale;
     var main = await windowManager.getBounds();
     var mainPhysical = Rect.fromLTWH(
         main.left * dpr, main.top * dpr, main.width * dpr, main.height * dpr);
     var screens = <ScreenArea>[];
     for (var d in await screenRetriever.getAllDisplays()) {
-      var scale = (d.scaleFactor ?? 1).toDouble();
+      var scale = Platform.isWindows ? (d.scaleFactor ?? 1).toDouble() : 1.0;
       var pos = d.visiblePosition ?? Offset.zero;
       var size = d.visibleSize ?? d.size;
       // 屏幕信息是逻辑像素，换回物理像素后取整。不往里收：贴靠在屏幕边上的窗口要放回边上，

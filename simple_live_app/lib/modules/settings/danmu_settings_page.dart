@@ -260,12 +260,14 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                 ),
               ],
               AppStyle.divider,
+              // 存的是 FontWeight.values 的下标，最大 8；旧版本的“极粗”（9）
+              // 超出范围，按“很粗”显示
               Obx(
                 () => SettingsNumber(
                   title: "字体粗细".t,
-                  value: controller.danmuFontWeight.value,
+                  value: controller.danmuFontWeight.value.clamp(1, 8),
                   min: 1,
-                  max: 9,
+                  max: 8,
                   step: 1,
                   displayValue: [
                     "极细".t,
@@ -276,8 +278,7 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                     "偏粗".t,
                     "粗".t,
                     "很粗".t,
-                    "极粗".t
-                  ][controller.danmuFontWeight.value - 1]
+                  ][controller.danmuFontWeight.value.clamp(1, 8) - 1]
                       .toString(),
                   onChanged: (e) {
                     controller.setDanmuFontWeight(e);

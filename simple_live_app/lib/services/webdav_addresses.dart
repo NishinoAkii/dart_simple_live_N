@@ -183,6 +183,11 @@ class WebDavAddressBook {
   static Future<void> _save(List<WebDavAddress> list, int now) =>
       _storage.setValue(kKey, encode(list, now: now));
 
+  /// 登录、切换时记下用过（[use]）不算本机存档变了，由 WebDAV 自动同步设置
+  /// （WebDavSyncService）：不然本机时间戳变成现在，比云端新，会把本机的整份传上去，
+  /// 盖掉别的设备刚传的。改备注、删地址照常算
+  static Future<void> Function(Future<void> Function() write)? quietWrite;
+
   /// 下拉列表里的：没删掉的地址，加上正在用的 [active]（还没进表时也在），最近用过的在前
   static List<WebDavAddress> visible({String active = ""}) {
     var list = load().where((e) => !e.deleted).toList();
@@ -212,7 +217,8 @@ class WebDavAddressBook {
     } else {
       list[index] = list[index].copyWith(used: time);
     }
-    await _save(list, time);
+    Future<void> write() => _save(list, time);
+    await (quietWrite?.call(write) ?? write());
   }
 
   /// 正在用的地址不在表里（这个功能之前登录的，或者别的设备删掉了）：加进来

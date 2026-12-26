@@ -239,6 +239,31 @@ class ShortcutKeys {
   static int? windowsVirtualKey(LogicalKeyboardKey key) =>
       _virtualKeys[key.keyId];
 
+  static Map<int, int> _reverse(Map<int, LogicalKeyboardKey> map) {
+    var result = <int, int>{};
+    for (var e in map.entries) {
+      result.putIfAbsent(e.value.keyId, () => e.key);
+    }
+    return result;
+  }
+
+  static final Map<int, int> _macKeys = _reverse(kMacOsToLogicalKey);
+  static final Map<int, int> _gtkKeys = _reverse(kGtkToLogicalKey);
+
+  /// 全局热键按哪个系统的键码算（测试里固定成某个系统）
+  @visibleForTesting
+  static String? debugHotKeyOs;
+
+  /// 交给原生注册全局热键的键码：Windows 是虚拟键码（VK_*），macOS 是键盘码（kVK_*，
+  /// 给 Carbon 的 RegisterEventHotKey），Linux 是 X11 的键符号（keysym，给 XGrabKey）。
+  /// 没有对应的为 null
+  static int? hotKeyCode(LogicalKeyboardKey key) =>
+      switch (debugHotKeyOs ?? Platform.operatingSystem) {
+        "macos" => _macKeys[key.keyId],
+        "linux" => _gtkKeys[key.keyId],
+        _ => windowsVirtualKey(key),
+      };
+
   static LogicalKeyboardKey? fromWindowsVirtualKey(int vk) =>
       kWindowsToLogicalKey[vk];
 }
@@ -293,8 +318,11 @@ class DesktopShortcuts {
   @visibleForTesting
   static bool? debugCanHide;
 
-  /// 一键静音能不能把窗口藏起来：藏窗口、全局热键只在 Windows 上做了
-  static bool get canHide => debugCanHide ?? Platform.isWindows;
+  /// 一键静音能不能把窗口藏起来：电脑上都能（1.29.0 起包括 macOS、Linux）。
+  /// 全局热键：Windows、macOS 都有；Linux 只在 X11 下有，Wayland 下重新打开程序显示窗口
+  static bool get canHide =>
+      debugCanHide ??
+      (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
   /// 实际用的一键静音方式：不能藏窗口的系统上，“静音并最小化”当作静音
   QuickMuteMode get quickMuteNow {
@@ -318,6 +346,9 @@ class DesktopShortcuts {
           ? LocalStorageService.instance
           : null;
 
+  /// macOS、Linux：原生端只管全局热键（没有 Windows 那样的截键、断开输入法）
+  bool _hotKeysOnly = false;
+
   /// 启动时调用
   void init() {
     load();
@@ -325,6 +356,9 @@ class DesktopShortcuts {
       _native = true;
       channel.setMethodCallHandler(onNativeCall);
       FocusManager.instance.addListener(sync);
+    } else if (Platform.isMacOS || Platform.isLinux) {
+      _hotKeysOnly = true;
+      channel.setMethodCallHandler(onNativeCall);
     }
   }
 
@@ -348,10 +382,10 @@ class DesktopShortcuts {
     _storage?.setValue<String>(kQuickMuteMode, mode.name);
   }
 
-  /// Windows：注册全局热键（[vk] 是虚拟键码），窗口藏起来、别的程序在前面时也能收到。
-  /// 注册上了返回 true；这时别的程序收不到这个键
+  /// 注册全局热键（[vk] 是 [ShortcutKeys.hotKeyCode] 给的键码），窗口藏起来、
+  /// 别的程序在前面时也能收到。注册上了返回 true；这时别的程序收不到这个键
   Future<bool> registerHotKey(int vk) async {
-    if (!_native) return false;
+    if (!_native && !_hotKeysOnly) return false;
     try {
       return await channel.invokeMethod<bool>("registerHotKey", {"vk": vk}) ??
           false;
@@ -362,7 +396,7 @@ class DesktopShortcuts {
   }
 
   Future<void> unregisterHotKey() async {
-    if (!_native) return;
+    if (!_native && !_hotKeysOnly) return;
     try {
       await channel.invokeMethod("unregisterHotKey");
     } catch (e) {

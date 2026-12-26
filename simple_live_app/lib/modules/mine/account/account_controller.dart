@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_app/app/linux_web_login.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/account/web_cookie_login_page.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -141,12 +142,13 @@ class AccountController extends GetxController {
     );
   }
 
-  /// 是否可以使用网页登录（需要系统 WebView）
+  /// 是否可以使用网页登录（需要系统 WebView；Linux 要装了 WebKitGTK）
   bool get supportWebLogin =>
       Platform.isAndroid ||
       Platform.isIOS ||
       Platform.isMacOS ||
-      Platform.isWindows;
+      Platform.isWindows ||
+      LinuxWebLogin.available;
 
   void twitchTap() async {
     if (TwitchAccountService.instance.logined.value) {

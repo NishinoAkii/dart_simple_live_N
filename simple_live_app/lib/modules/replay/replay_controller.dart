@@ -899,7 +899,7 @@ class ReplayController extends GetxController {
       duration: settings.danmuSpeedFor(mode),
       emoteScale: settings.effectiveEmoteScale,
       opacity: settings.danmuOpacity.value,
-      fontWeight: settings.danmuFontWeight.value,
+      fontWeight: settings.danmakuFontWeight,
     );
   }
 

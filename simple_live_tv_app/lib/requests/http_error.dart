@@ -1,3 +1,5 @@
+import 'package:simple_live_tv_app/i18n/i18n.dart';
+
 class HttpError extends Error {
   /// 错误码
   final int statusCode;
@@ -21,21 +23,21 @@ class HttpError extends Error {
   String statusCodeToString(int statusCode) {
     switch (statusCode) {
       case 400:
-        return "错误的请求(400)";
+        return "请求有误(400)".t;
       case 401:
-        return "无权限访问资源(401)";
+        return "没有访问权限(401)".t;
       case 403:
-        return "无权限访问资源(403)";
+        return "没有访问权限(403)".t;
       case 404:
-        return "服务器找不到请求的资源(404)";
+        return "找不到要访问的内容(404)".t;
       case 500:
-        return "服务器出现错误(500)";
+        return "服务器出错了(500)".t;
       case 502:
-        return "服务器出现错误(502)";
+        return "服务器出错了(502)".t;
       case 503:
-        return "服务器出现错误(503)";
+        return "服务器出错了(503)".t;
       default:
-        return "连接服务器失败，请稍后再试($statusCode)";
+        return "连接服务器失败，请稍后再试({statusCode})".tf({"statusCode": statusCode});
     }
   }
 }

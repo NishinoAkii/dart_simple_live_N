@@ -24,6 +24,11 @@ class FrameInsets {
     return FrameInsets(border, 0, border, border);
   }
 
+  /// 这台电脑上估的边框：Windows 按 [FrameInsets.estimate]；macOS、Linux 的 window_manager
+  /// 坐标就是看得见的窗口，没有这圈边框
+  factory FrameInsets.platform(double scale) =>
+      Platform.isWindows ? FrameInsets.estimate(scale) : zero;
+
   /// 外框和看得见的框差多少
   factory FrameInsets.between(Rect outer, Rect visible) => FrameInsets(
         visible.left - outer.left,
@@ -174,7 +179,7 @@ class WindowFrame {
     return (outer, visible);
   }
 
-  /// 这个窗口现在的边框；读不到、不像边框时按 [scale] 估
+  /// 这个窗口现在的边框；读不到、不像边框时按 [scale] 估（见 [FrameInsets.platform]）
   FrameInsets insets(double scale) {
     var frame = read();
     if (frame != null) {
@@ -182,6 +187,6 @@ class WindowFrame {
       // 全是 0 多半是 DWM 没读到
       if (measured.isSane && measured != FrameInsets.zero) return measured;
     }
-    return FrameInsets.estimate(scale);
+    return FrameInsets.platform(scale);
   }
 }

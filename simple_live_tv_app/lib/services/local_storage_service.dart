@@ -1,9 +1,13 @@
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:simple_live_tv_app/app/log.dart';
+import 'package:simple_live_tv_app/services/device_secrets.dart';
 
 class LocalStorageService extends GetxService {
   static LocalStorageService get instance => Get.find<LocalStorageService>();
+
+  /// 界面语言（空 = 跟随系统）
+  static const String kAppLanguage = "AppLanguage";
 
   /// 首次运行
   static const String kFirstRun = "FirstRun";
@@ -17,6 +21,9 @@ class LocalStorageService extends GetxService {
   /// 首页排序
   static const String kHomeSort = "HomeSort";
 
+  /// 不在热门、分类、搜索里显示的平台（键名同手机），见 SiteSettings
+  static const String kHiddenSites = "HiddenSites";
+
   /// 显示模式
   /// * [0] 跟随系统
   /// * [1] 浅色模式
@@ -25,6 +32,9 @@ class LocalStorageService extends GetxService {
 
   /// DEBUG模式
   static const String kDebugModeKey = "DebugMode";
+
+  /// 调试日志（同手机版的“调试模式”）：正式版打开后记录日志
+  static const String kLogEnable = "LogEnable";
 
   /// 弹幕大小
   static const String kDanmuSize = "DanmuSize";
@@ -58,6 +68,23 @@ class LocalStorageService extends GetxService {
 
   /// 弹幕开启
   static const String kDanmuEnable = "DanmuEnable";
+
+  // 弹幕与聊天（键名和手机版相同，见 DanmakuSettings）
+  static const String kDanmuFontWeight = "DanmuFontWeight";
+  static const String kDanmuEmoteImage = "DanmuEmoteImage";
+  static const String kDanmuColorful = "DanmuColorful";
+  static const String kDanmuBufferBoost = "DanmuBufferBoost";
+  static const String kDanmuBufferMinRate = "DanmuBufferMinRate";
+  static const String kDanmuGiftFly = "DanmuGiftFly";
+  static const String kPlayerShowSuperChat = "PlayerShowSuperChat";
+  static const String kChatShowBadges = "ChatShowBadges";
+  static const String kChatNameColor = "ChatNameColor";
+
+  /// 直播间、平台单独的设置：前缀加“room:平台_房间号”或“site:平台”，值是 JSON
+  static const String kRoomSettingsPrefix = "RoomSettings_";
+
+  /// 直播间右侧的聊天栏（电视独有）
+  static const String kChatPanelShow = "ChatPanelShow";
 
   /// 硬件解码
   static const String kHardwareDecode = "HardwareDecode";
@@ -96,6 +123,31 @@ class LocalStorageService extends GetxService {
   /// 播放器缓冲区大小
   static const String kPlayerBufferSize = "PlayerBufferSize";
 
+  /// 播放器高级设置（PlaybackSettings）：自定义输出驱动与硬件加速、
+  /// 视频输出驱动、硬件解码器、音频输出驱动
+  static const String kCustomPlayerOutput = "CustomPlayerOutput";
+  static const String kVideoOutputDriver = "VideoOutputDriver";
+  static const String kVideoHardwareDecoder = "VideoHardwareDecoder";
+  static const String kAudioOutputDriver = "AudioOutputDriver";
+
+  /// 直播追帧加速、最高倍速、目标缓冲（秒）
+  static const String kLiveCatchUp = "LiveCatchUp";
+  static const String kLiveCatchUpMaxRate = "LiveCatchUpMaxRate";
+  static const String kLiveCatchUpTarget = "LiveCatchUpTarget";
+
+  /// 音量增强（100 关闭、150、200、300）。只在本机
+  static const String kPlayerVolumeBoost = "PlayerVolumeBoost";
+
+  /// 播放器左上角显示视频信息
+  static const String kPlayerVideoStats = "PlayerVideoStats";
+
+  /// 播放器强制使用HTTPS
+  static const String kPlayerForceHttps = "PlayerForceHttps";
+
+  /// 默认清晰度选了“记住上次”；各平台上次手动选的清晰度（JSON）。只在本机（PlayPrefs）
+  static const String kQualityRemember = "QualityRemember";
+  static const String kQualityMemory = "QualityMemory";
+
   /// 自动全屏
   static const String kAutoFullScreen = "AutoFullScreen";
 
@@ -123,15 +175,114 @@ class LocalStorageService extends GetxService {
   /// 开启多线程更新关注
   static const String kUpdateFollowThreadCount = "UpdateFollowThreadCount";
 
+  /// 开播提醒（键名同手机）：订阅的直播间开播时在画面上提示，默认开；
+  /// 多久查一次订阅的直播间（分钟），默认 3
+  static const String kLiveNotifyEnable = "LiveNotifyEnable";
+  static const String kLiveNotifyInterval = "LiveNotifyInterval";
+
+  /// 搜索历史（JSON 数组，最多 30 条，新的在前，键名同手机）。只在本机
+  static const String kSearchHistory = "SearchHistory";
+
+  /// 观看时长页显示全部直播间（默认只显示前十名）、统计的时间范围（week、month、year、all）。
+  /// 只在本机
+  static const String kWatchTimeShowAll = "WatchTimeShowAll";
+  static const String kWatchTimePeriod = "WatchTimePeriod";
+
+  /// 焦点光晕的颜色（ARGB 整数），电视自己的设置，只在本机
+  static const String kFocusColor = "FocusColor";
+
   /// 播放时使用登录账号（取清晰度、播放地址时带登录），默认开
   static const String kPlayWithLogin = "PlayWithLogin";
 
-  /// 日志里只写长度、不写内容的键（登录 Cookie）
-  static const Set<String> kSecretKeys = {kBilibiliCookie};
+  /// 抖音cookie
+  static const String kDouyinCookie = "DouyinCookie";
+
+  /// 斗鱼登录 Cookie、续期凭据 LTP0、登录设备号 dy_did
+  static const String kDouyuCookie = "DouyuCookie";
+  static const String kDouyuLtp0 = "DouyuLtp0";
+  static const String kDouyuPassportDid = "DouyuPassportDid";
+
+  /// 虎牙登录 Cookie（手机网页登录后的整串，经同步收到）
+  static const String kHuyaCookie = "HuyaCookie";
+
+  /// Twitch 令牌、登录名、显示名称（经同步收到）
+  static const String kTwitchToken = "TwitchToken";
+  static const String kTwitchLogin = "TwitchLogin";
+  static const String kTwitchDisplayName = "TwitchDisplayName";
+
+  /// Kick 会话令牌、用户名（经同步收到）
+  static const String kKickToken = "KickToken";
+  static const String kKickUserName = "KickUserName";
+
+  /// YouTube 官方授权：用户自建的 OAuth 客户端 ID、密钥，令牌和频道（JSON）
+  static const String kYouTubeClientId = "YouTubeClientId";
+  static const String kYouTubeClientSecret = "YouTubeClientSecret";
+  static const String kYouTubeOAuthToken = "YouTubeOAuthToken";
+  static const String kYouTubeOAuthChannel = "YouTubeOAuthChannel";
+
+  /// YouTube 网页 Cookie 和它登录的频道（JSON），经同步收到
+  static const String kYouTubeCookie = "YouTubeCookie";
+  static const String kYouTubeCookieChannel = "YouTubeCookieChannel";
+
+  /// WebDAV 登录账号、密码（键名和手机一样）
+  static const String kWebDAVUser = "WebDAVUser";
+  static const String kWebDAVPassword = "kWebDAVPassword";
+
+  /// WebDAV 地址、同步时间、自动同步和直播源检查更新（键名和手机一样，见 webdav_sync_service.dart）
+  static const String kWebDAVUri = "WebDAVUri";
+  static const String kWebDAVLastUploadTime = "kWebDAVLastUploadTime";
+  static const String kWebDAVLastRecoverTime = "kWebDAVLastRecoverTime";
+  static const String kWebDAVAutoSync = "WebDAVAutoSync";
+  static const String kWebDAVAutoSyncSettings = "WebDAVAutoSyncSettings";
+  static const String kWebDAVDataTime = "WebDAVDataTime";
+  static const String kWebDAVSyncedTime = "WebDAVSyncedTime";
+  static const String kWebDAVRemoteVersion = "WebDAVRemoteVersion";
+  static const String kWebDAVSyncOff = "WebDAVSyncOff";
+  static const String kWebDAVAutoSyncStatus = "WebDAVAutoSyncStatus";
+  static const String kWebDAVPassThrough = "WebDAVPassThrough";
+  static const String kLiveSourceAutoCheck = "LiveSourceAutoCheck";
+  static const String kLiveSourceLastCheck = "LiveSourceLastCheck";
+
+  /// 账号类设置：各平台的 Cookie、令牌和登录名。
+  /// 加密保存（DeviceSecrets），日志里只写长度
+  static const Set<String> accountKeys = {
+    kBilibiliCookie,
+    kDouyinCookie,
+    kDouyuCookie,
+    kDouyuLtp0,
+    kDouyuPassportDid,
+    kHuyaCookie,
+    kTwitchToken,
+    kTwitchLogin,
+    kTwitchDisplayName,
+    kKickToken,
+    kKickUserName,
+    kYouTubeClientId,
+    kYouTubeClientSecret,
+    kYouTubeOAuthToken,
+    kYouTubeOAuthChannel,
+    kYouTubeCookie,
+    kYouTubeCookieChannel,
+  };
+
+  /// 名字里带 Cookie、令牌、密码的设置也算账号，以后新加的不会漏
+  static final RegExp _accountKeyName = RegExp(
+    r"cookie|token|password|secret|passport",
+    caseSensitive: false,
+  );
+
+  static bool isAccountKey(String key) =>
+      accountKeys.contains(key) || _accountKeyName.hasMatch(key);
+
+  /// 日志里只写长度、不写内容的键（登录凭据和 WebDAV 账号密码）
+  static bool isSecretLogKey(dynamic key) {
+    var name = key.toString();
+    return isAccountKey(name) || name == kWebDAVUser;
+  }
 
   /// 写进日志的值：登录凭据只写长度
   static String logValue(dynamic key, Object? value) {
-    if (kSecretKeys.contains(key)) {
+    if (isSecretLogKey(key)) {
       return "（已隐藏，${value?.toString().length ?? 0} 个字符）";
     }
     return "$value";
@@ -149,9 +300,15 @@ class LocalStorageService extends GetxService {
     );
   }
 
+  /// 账号、令牌、Cookie 和 WebDAV 密码在设置里是密文（DeviceSecrets），这里解开；
+  /// 旧版本留下的明文原样读出。解不开时返回 [defaultValue]
   T getValue<T>(dynamic key, T defaultValue) {
     try {
-      var value = settingsBox.get(key, defaultValue: defaultValue) as T;
+      var raw = settingsBox.get(key, defaultValue: defaultValue);
+      if (DeviceSecrets.isProtected(raw)) {
+        raw = DeviceSecrets.instance.reveal(raw) ?? defaultValue;
+      }
+      var value = raw as T;
       Log.d("Get LocalStorage：$key\r\n${logValue(key, value)}");
       return value;
     } catch (e) {
@@ -160,10 +317,24 @@ class LocalStorageService extends GetxService {
     }
   }
 
+  /// 账号、令牌、Cookie 和 WebDAV 密码加密后再存（DeviceSecrets），不写明文；
+  /// 设备密钥不可用时不保存
   Future setValue<T>(dynamic key, T value) async {
     Log.d("Set LocalStorage：$key\r\n${logValue(key, value)}");
-    return await settingsBox.put(key, value);
+    Object? stored = value;
+    if (DeviceSecrets.needsProtect(key.toString(), value)) {
+      if (!DeviceSecrets.instance.ready) {
+        Log.e("设备密钥不可用，没有保存 $key", StackTrace.current);
+        return;
+      }
+      stored = DeviceSecrets.instance.protect(value as String);
+    }
+    return await settingsBox.put(key, stored);
   }
+
+  /// 整份设置，密文都解开（同步、合并时用；账号随后由同步自己加密）
+  Map<String, dynamic> plainSettings() =>
+      DeviceSecrets.instance.revealSettings(settingsBox.toMap());
 
   Future removeValue<T>(dynamic key) async {
     Log.d("Remove LocalStorage：$key");

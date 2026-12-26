@@ -7,12 +7,14 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
+import 'package:simple_live_app/services/app_update/installers/install_common.dart';
 import 'package:simple_live_app/services/app_update/installers/ios_installer.dart';
+import 'package:simple_live_app/services/app_update/installers/linux_installer.dart';
 import 'package:simple_live_app/services/app_update/installers/windows_installer.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_menu.dart';
 
-/// 设置里的“回到上一个版本”（Windows）。没有更新前的备份时什么都不显示，
+/// 设置里的“回到上一个版本”（Windows、Linux）。没有更新前的备份时什么都不显示，
 /// [dividerAbove] 为 true 时连同上面的分隔线一起显示
 class RollbackTile extends StatefulWidget {
   final bool dividerAbove;
@@ -20,19 +22,23 @@ class RollbackTile extends StatefulWidget {
 
   /// 测试用：代替查找备份
   @visibleForTesting
-  static Future<WindowsBackup?> Function()? debugFindBackup;
+  static Future<UpdateBackup?> Function()? debugFindBackup;
+
+  static Future<UpdateBackup?> _findBackup() => Platform.isLinux
+      ? LinuxInstaller.findBackup()
+      : WindowsInstaller.findBackup();
 
   @override
   State<RollbackTile> createState() => _RollbackTileState();
 }
 
 class _RollbackTileState extends State<RollbackTile> {
-  late final Future<WindowsBackup?> _backup =
-      (RollbackTile.debugFindBackup ?? WindowsInstaller.findBackup)();
+  late final Future<UpdateBackup?> _backup =
+      (RollbackTile.debugFindBackup ?? RollbackTile._findBackup)();
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<WindowsBackup?>(
+    return FutureBuilder<UpdateBackup?>(
       future: _backup,
       builder: (context, snapshot) {
         var backup = snapshot.data;
@@ -54,16 +60,25 @@ class _RollbackTileState extends State<RollbackTile> {
     );
   }
 
-  Future<void> _rollback(WindowsBackup backup) async {
+  Future<void> _rollback(UpdateBackup backup) async {
+    var linux = Platform.isLinux;
     var ok = await Utils.showAlertDialog(
-      "将关闭 Simple Live N 并换回 {version}，完成后可选择是否重新打开".tf({"version": backup.version}),
+      linux
+          ? "将关闭 Simple Live N 并换回 {version}，完成后自动重新打开"
+              .tf({"version": backup.version})
+          : "将关闭 Simple Live N 并换回 {version}，完成后可选择是否重新打开"
+              .tf({"version": backup.version}),
       title: "回到上一个版本".t,
     );
     if (!ok) {
       return;
     }
     try {
-      await WindowsInstaller().rollbackToPrevious();
+      if (linux) {
+        await LinuxInstaller().rollbackToPrevious();
+      } else {
+        await WindowsInstaller().rollbackToPrevious();
+      }
     } catch (e) {
       SmartDialog.showToast(e.toString());
     }

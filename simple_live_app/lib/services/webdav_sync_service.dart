@@ -25,6 +25,7 @@ import 'package:simple_live_app/services/sync_backup_format.dart';
 import 'package:simple_live_app/services/sync_compat.dart';
 import 'package:simple_live_app/services/sync_vault.dart';
 import 'package:simple_live_app/services/watch_time/watch_time_service.dart';
+import 'package:simple_live_app/services/webdav_addresses.dart';
 import 'package:simple_live_app/services/webdav_archive.dart';
 import 'package:simple_live_app/services/webdav_auto_sync.dart';
 import 'package:window_manager/window_manager.dart';
@@ -133,6 +134,8 @@ class WebDavSyncService extends GetxService
         _touch();
       }
     };
+    // 登录、切换服务器时记下用过的地址不算本机改动（见 WebDavAddressBook.quietWrite）
+    WebDavAddressBook.quietWrite = _quietly;
     WidgetsBinding.instance.addObserver(this);
     if (_isDesktop) {
       windowManager.addListener(this);
@@ -350,6 +353,11 @@ class WebDavSyncService extends GetxService
         return;
       }
       _setStatus(result == WebDavPushResult.localEmpty ? _localEmptyText : "");
+      if (result == WebDavPushResult.remoteNewer && _flushing == null) {
+        // 没覆盖云端的，接着拉下来：不然本机再改一次，时间戳又比云端新，下次上传就把它盖掉了。
+        // 退出时不拉，来不及恢复完，下次启动时拉取
+        unawaited(pullIfNewer());
+      }
       if (result == WebDavPushResult.uploaded) {
         _storage.setValue(
           LocalStorageService.kWebDAVLastUploadTime,
@@ -416,7 +424,11 @@ class WebDavSyncService extends GetxService
           DateTime.now().millisecondsSinceEpoch,
         );
         dataTime = stamp;
-        var zip = WebDavArchive.build(stamp, key: await _vaultKey());
+        var zip = WebDavArchive.build(
+          stamp,
+          key: await _vaultKey(),
+          cloud: await _cloudCopy(client, strict: false),
+        );
         await client.backup(Uint8List.fromList(zip));
         syncedTime = stamp;
       });
@@ -572,8 +584,45 @@ class WebDavSyncService extends GetxService
   }
 
   @override
-  Future<List<int>> buildArchive(int dataTime) async =>
-      WebDavArchive.build(dataTime, key: await _vaultKey());
+  Future<List<int>> buildArchive(int dataTime) async => WebDavArchive.build(
+        dataTime,
+        key: await _vaultKey(),
+        cloud: await _cloudCopy(_client(), strict: true),
+      );
+
+  /// 本机有关掉同步的分类时，上传前读云端的存档，这些分类用云端原有的（都开着时不读）。
+  /// 云端没有存档时为 null。云端的存档打不开时：自动上传（[strict]）不传，抛出异常；
+  /// 手动上传照传，不以它为底
+  Future<WebDavCloudCopy?> _cloudCopy(
+    DAVClient client, {
+    required bool strict,
+  }) async {
+    if (!WebDavSyncOptions.anyOff) {
+      return null;
+    }
+    var data = await client.readBackup();
+    if (data == null) {
+      return null;
+    }
+    Map<String, dynamic> files;
+    try {
+      files = await SyncBackupFormat.decodeZip(data);
+    } catch (_) {
+      files = const {};
+    }
+    if (files.isEmpty) {
+      if (strict) {
+        throw "云端的备份打不开".t;
+      }
+      Log.w("云端的备份打不开，上传时不以它为底");
+      return null;
+    }
+    return WebDavCloudCopy.open(
+      SyncBackupFormat(files),
+      user: _davUser,
+      password: _davPassword,
+    );
+  }
 
   @override
   Future<bool> restoreArchive(SyncBackupFormat backup) => _quietly(
@@ -673,6 +722,7 @@ class WebDavSyncService extends GetxService
     }
     _uploadTimer?.cancel();
     _storage.onSettingChanged = null;
+    WebDavAddressBook.quietWrite = null;
     WidgetsBinding.instance.removeObserver(this);
     if (_isDesktop) {
       windowManager.removeListener(this);

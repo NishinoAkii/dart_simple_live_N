@@ -56,6 +56,8 @@ class PlayerDragAdjust {
   static int volumePercent(double value) => (value * 20).round() * 5;
 
   static bool _changed = false;
+
+  /// 插件调不了，改为直接调系统的（Windows 的 WMI、Linux 的背光）；[_wmiOriginal] 是调之前的
   static bool _useWmi = false;
   static double? _wmiOriginal;
   static bool _animationOff = false;
@@ -81,7 +83,8 @@ class PlayerDragAdjust {
   }
 
   /// 当前亮度（0-1），这台设备调不了时返回 null。滑动开始时先调用它，再调亮度。
-  /// Windows 上的插件只能调外接显示器，笔记本内屏要走 WMI
+  /// Windows 上的插件只能调外接显示器，笔记本内屏要走 WMI；Linux 没有插件，
+  /// 调内屏背光（[_linuxRead]）
   static Future<double?> readBrightness() async {
     await _turnOffAnimation();
     try {
@@ -91,10 +94,14 @@ class PlayerDragAdjust {
     } catch (e) {
       Log.logPrint(e);
     }
-    if (!Platform.isWindows) {
+    double? value;
+    if (Platform.isWindows) {
+      value = await _wmiRead();
+    } else if (Platform.isLinux) {
+      value = await _linuxRead();
+    } else {
       return null;
     }
-    var value = await _wmiRead();
     _useWmi = value != null;
     if (value != null && !_changed) {
       _wmiOriginal = value;
@@ -102,10 +109,14 @@ class PlayerDragAdjust {
     return value;
   }
 
+  /// 不经插件、直接调系统的亮度：Windows 的 WMI 或 Linux 的背光
+  static Future<void> _systemWrite(double value) =>
+      Platform.isLinux ? _linuxWrite(value) : _wmiWrite(value);
+
   static Future<void> setBrightness(double value) async {
     _changed = true;
     if (_useWmi) {
-      await _wmiWrite(value);
+      await _systemWrite(value);
       return;
     }
     try {
@@ -134,7 +145,7 @@ class PlayerDragAdjust {
       if (_useWmi) {
         var original = _wmiOriginal;
         if (original != null) {
-          await _wmiWrite(original);
+          await _systemWrite(original);
         }
       } else {
         await ScreenBrightness.instance.resetApplicationScreenBrightness();
@@ -176,5 +187,90 @@ class PlayerDragAdjust {
       " -ErrorAction Stop | Invoke-CimMethod -MethodName WmiSetBrightness"
       " -Arguments @{Timeout=[uint32]1;Brightness=[byte]$percent} | Out-Null",
     );
+  }
+
+  /// Linux 的内屏背光：/sys/class/backlight 里的设备名和最大值
+  static String? _backlight;
+  static int _backlightMax = 0;
+
+  /// 背光设备按内核建议的顺序选：firmware、platform、raw，同类取最大值大的
+  @visibleForTesting
+  static String? pickBacklight(Map<String, (String type, int max)> devices) {
+    const rank = {"firmware": 3, "platform": 2, "raw": 1};
+    String? best;
+    var bestKey = (-1, -1);
+    devices.forEach((name, info) {
+      var key = (rank[info.$1] ?? 0, info.$2);
+      if (info.$2 > 0 &&
+          (key.$1 > bestKey.$1 ||
+              (key.$1 == bestKey.$1 && key.$2 > bestKey.$2))) {
+        best = name;
+        bestKey = key;
+      }
+    });
+    return best;
+  }
+
+  static Future<String> _readText(String path) async =>
+      (await File(path).readAsString()).trim();
+
+  static Future<double?> _linuxRead() async {
+    try {
+      var root = Directory("/sys/class/backlight");
+      if (!await root.exists()) {
+        return null;
+      }
+      var devices = <String, (String, int)>{};
+      await for (var entry in root.list()) {
+        var name = entry.path.split("/").last;
+        try {
+          devices[name] = (
+            await _readText("${entry.path}/type"),
+            int.tryParse(await _readText("${entry.path}/max_brightness")) ?? 0,
+          );
+        } catch (_) {}
+      }
+      var name = pickBacklight(devices);
+      if (name == null) {
+        return null;
+      }
+      var now = int.tryParse(
+          await _readText("/sys/class/backlight/$name/brightness"));
+      var max = devices[name]!.$2;
+      if (now == null) {
+        return null;
+      }
+      _backlight = name;
+      _backlightMax = max;
+      return (now / max).clamp(0.0, 1.0).toDouble();
+    } catch (e) {
+      Log.logPrint(e);
+      return null;
+    }
+  }
+
+  /// 写背光要 root，交给 logind（systemd 243 起，当前登录的用户可以调），最暗留 1 档不关屏
+  static Future<void> _linuxWrite(double value) async {
+    var name = _backlight;
+    var max = _backlightMax;
+    if (name == null || max <= 0) {
+      return;
+    }
+    var level = (value * max).round().clamp(1, max);
+    try {
+      await Process.run("busctl", [
+        "call",
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1/session/auto",
+        "org.freedesktop.login1.Session",
+        "SetBrightness",
+        "ssu",
+        "backlight",
+        name,
+        "$level",
+      ]);
+    } catch (e) {
+      Log.logPrint(e);
+    }
   }
 }

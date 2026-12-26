@@ -7,13 +7,18 @@ class Utils {
   /// SimpleLive: 行内表情图片的高度（相对字号）
   static const double emoteScale = 1.15;
 
+  /// SimpleLive: 字体粗细（FontWeight.values 的下标）；旧数据或同步来的值
+  /// 可能超出 0～8，限制在范围内，不报错
+  static FontWeight fontWeightOf(int index) =>
+      FontWeight.values[index.clamp(0, FontWeight.values.length - 1)];
+
   static generateParagraph(DanmakuContentItem content, double danmakuWidth,
       double fontSize, int fontWeight,
       {double stickerHeight = 0, double? emoteHeight}) {
     final ui.ParagraphBuilder builder = ui.ParagraphBuilder(ui.ParagraphStyle(
       textAlign: TextAlign.left,
       fontSize: fontSize,
-      fontWeight: FontWeight.values[fontWeight],
+      fontWeight: fontWeightOf(fontWeight),
       textDirection: TextDirection.ltr,
     ))
       ..pushStyle(ui.TextStyle(
@@ -36,7 +41,7 @@ class Utils {
         ui.ParagraphBuilder(ui.ParagraphStyle(
       textAlign: TextAlign.left,
       fontSize: fontSize,
-      fontWeight: FontWeight.values[fontWeight],
+      fontWeight: fontWeightOf(fontWeight),
       textDirection: TextDirection.ltr,
     ))
           ..pushStyle(ui.TextStyle(

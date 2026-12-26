@@ -20,6 +20,7 @@ import 'package:simple_live_app/app/desktop_page_transition.dart';
 import 'package:simple_live_app/app/desktop_shortcuts.dart';
 import 'package:simple_live_app/app/gpu_preference.dart';
 import 'package:simple_live_app/app/key_navigation.dart';
+import 'package:simple_live_app/app/linux_desktop_entry.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/multi_window/multi_window.dart';
 import 'package:simple_live_app/app/multi_window/multi_window_widgets.dart';
@@ -34,6 +35,7 @@ import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/other/debug_log_page.dart';
+import 'package:simple_live_app/modules/other/missing_libmpv_page.dart';
 import 'package:simple_live_app/routes/app_pages.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/account_follow_service.dart';
@@ -88,7 +90,13 @@ void main(List<String> args) async {
     await waitForPreviousInstance();
   }
   await initWindow();
-  MediaKit.ensureInitialized();
+  if (!initMediaKit()) {
+    // Linux：系统里没有 libmpv，看不了直播。显示怎么装，不往下初始化
+    runApp(const MissingLibmpvApp());
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(windowManager.show().catchError((Object e) {})));
+    return;
+  }
   await Hive.initFlutter(
     (!Platform.isAndroid && !Platform.isIOS)
         ? MultiWindow.launch?.dataDir ??
@@ -115,6 +123,10 @@ void main(List<String> args) async {
   scheduleStartupRestore();
   // 主窗口启动约 10 秒后检查新版本（一天最多一次）
   AppUpdateService.instance.scheduleStartupCheck();
+  // Linux：应用菜单入口、图标和本 App 链接的关联，每次启动按程序现在的位置更新
+  if (!MultiWindow.isSecondary) {
+    unawaited(LinuxDesktopEntry.update());
+  }
 }
 
 /// Windows：第一次运行时搬出和官方版共用的数据文件夹，见 [SharedProfile]
@@ -206,6 +218,20 @@ Future _waitForDatabaseLock(Directory dir) async {
   await ServicesBinding.instance.exitApplication(AppExitType.required);
   await Future.delayed(const Duration(seconds: 3));
   exit(0);
+}
+
+/// 播放器的库。Linux 用系统里的 libmpv，没装时返回 false（别的系统都打包在程序里）
+bool initMediaKit() {
+  try {
+    MediaKit.ensureInitialized();
+    return true;
+  } catch (e) {
+    if (!Platform.isLinux) {
+      rethrow;
+    }
+    stderr.writeln("libmpv: $e");
+    return false;
+  }
 }
 
 Future initWindow() async {

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:canvas_danmaku/models/danmaku_content_item.dart';
 import 'package:canvas_danmaku/models/danmaku_item.dart';
+import 'package:canvas_danmaku/utils/utils.dart';
 import 'package:flutter/material.dart';
 
 class SpecialDanmakuPainter extends CustomPainter {
@@ -66,7 +67,7 @@ class SpecialDanmakuPainter extends CustomPainter {
         style: TextStyle(
           color: color,
           fontSize: item.fontSize,
-          fontWeight: FontWeight.values[fontWeight],
+          fontWeight: Utils.fontWeightOf(fontWeight),
           shadows: item.hasStroke
               ? [Shadow(color: Colors.black.withOpacity(alpha), blurRadius: 2)]
               : null,

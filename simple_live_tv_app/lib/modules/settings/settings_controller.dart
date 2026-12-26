@@ -3,6 +3,8 @@ import 'package:get/get.dart';
 import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
 import 'package:simple_live_tv_app/app/utils.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
+import 'package:simple_live_tv_app/modules/settings/appearance_settings_view.dart';
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
 import 'package:simple_live_tv_app/services/bilibili_account_service.dart';
 
@@ -12,7 +14,7 @@ class SettingsController extends BaseController
   var tabIndex = 0.obs;
 
   SettingsController() {
-    tabController = TabController(length: 5, vsync: this);
+    tabController = TabController(length: 6, vsync: this);
     tabController.animation?.addListener(() {
       var currentIndex = (tabController.animation?.value ?? 0).round();
       if (tabIndex.value == currentIndex) {
@@ -31,7 +33,11 @@ class SettingsController extends BaseController
       if (tabIndex.value == 3) {
         bilibiliFoucsNode.requestFocus();
       }
+      // 界面
       if (tabIndex.value == 4) {
+        AppearanceSettingsView.focusFirst();
+      }
+      if (tabIndex.value == 5) {
         versionFocusNode.requestFocus();
       }
     });
@@ -51,12 +57,15 @@ class SettingsController extends BaseController
   var autoUpdateFollowEnableFocusNode = AppFocusNode();
   var autoUpdateFollowDurationFocusNode = AppFocusNode();
   var updateFollowThreadFocusNode = AppFocusNode();
+  var liveNotifyFocusNode = AppFocusNode();
+  var liveNotifyIntervalFocusNode = AppFocusNode();
+  var watchTimeFocusNode = AppFocusNode();
 
   var bilibiliFoucsNode = AppFocusNode();
   var versionFocusNode = AppFocusNode();
   void bilibiliTap() async {
     if (BiliBiliAccountService.instance.logined.value) {
-      var result = await Utils.showAlertDialog("确定要退出哔哩哔哩账号吗？", title: "退出登录");
+      var result = await Utils.showAlertDialog("确定要退出哔哩哔哩账号吗？".t, title: "退出登录".t);
       if (result) {
         BiliBiliAccountService.instance.logout();
       }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:get/get.dart';
 
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
+import 'package:simple_live_tv_app/modules/search/search_page.dart';
 
 import 'package:simple_live_tv_app/routes/route_path.dart';
 
@@ -41,6 +42,11 @@ class HomeController extends BaseController {
 
   void toHotLive() {
     Get.toNamed(RoutePath.kHotLive);
+  }
+
+  /// 搜索：搜索历史、关注和看过的本地匹配、房间号直达
+  void toSearch() {
+    Get.to(() => const SearchPage(), binding: BindingsBuilder.put(SearchInputController.new));
   }
 
   void toSearchRoom(String keyword) {

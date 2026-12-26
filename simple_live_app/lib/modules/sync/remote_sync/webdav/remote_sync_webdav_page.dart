@@ -180,7 +180,7 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
             () => CheckboxListTile(
               secondary: const Icon(Remix.plug_line),
               title: Text("同步直播源".t),
-              subtitle: Text("添加备份里的订阅，并从地址安装本机没有的直播源".t),
+              subtitle: Text("备份里本机没有的订阅和直播源列为待确认".t),
               value: controller.isSyncLiveSources.value,
               controlAffinity: ListTileControlAffinity.trailing,
               onChanged: (value) => controller.changeIsSyncLiveSources(),

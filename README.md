@@ -25,9 +25,10 @@ simple_live_N 是 [Simple Live](https://github.com/xiaoyaocz/dart_simple_live)�
 - Kick 直播回放：在直播间的“回放”页观看主播的直播回放和精彩片段，并同步显示聊天记录；观看时可截图、录屏和导出弹幕。
 - 多设备同步：关注、观看记录、设置和直播源订阅通过 WebDAV 或局域网同步，不同时区的设备之间按本机时区换算时间。
 - 画中画弹幕：Android 和 iOS 的画中画小窗中也可显示弹幕，弹幕样式可单独设置。
-- Windows 多窗口：最多同时打开 6 个直播间，视频由 Direct3D 11 直接渲染，CPU 占用更低。
-- 键盘操作：电脑上可用方向键选择项目，Enter 打开，空格弹出菜单，在直播间中还可切换侧栏标签和关注的直播间。按 Esc 可一键静音，在 Windows 上也可设为静音并隐藏所有窗口。
+- 多窗口：电脑上最多同时打开 6 个直播间；在 Windows 上视频由 Direct3D 11 直接渲染，CPU 占用更低。
+- 键盘操作：电脑上可用方向键选择项目，Enter 打开，空格弹出菜单，在直播间中还可切换侧栏标签和关注的直播间。按 Esc 可一键静音，也可设为静音并隐藏所有窗口。
 - 多语言界面：内置简体中文、繁体中文和英文，日语、西班牙语等[翻译](https://github.com/NishinoAkii/dart_simple_live_N-sources)可在 App 内下载。
+- 电视版：支持 Twitch、Kick、YouTube、WebDAV 同步和直播源订阅，服务器和订阅地址可用手机扫描电视上的二维码填写；部分电视有声音无画面时自动改用 ExoPlayer 播放。
 
 此外新增了 Twitch、Kick、YouTube 等平台和 Linux 版本，各版本的更新内容见 [Releases](https://github.com/NishinoAkii/dart_simple_live_N/releases)。
 
@@ -43,7 +44,7 @@ simple_live_N 是 [Simple Live](https://github.com/xiaoyaocz/dart_simple_live)�
 
 - 抖音直播
 
-- Twitch、Kick、YouTube（新安装时默认隐藏，可在“主页设置”的平台列表中开启）
+- Twitch、Kick、YouTube（新安装时默认隐藏，可在“主页设置”的平台列表中开启，电视版在“设置 → 界面 → 平台”中开启）
 
 - 其他平台可通过直播源订阅接入
 
@@ -75,8 +76,8 @@ Flutter: `3.50.0`
 | Windows 7 | Windows 7 SP1（64 位）请使用单独的 Windows 7 安装包，同样需要 Microsoft Visual C++ Redistributable (x64)。该安装包不支持开播提醒的系统通知和系统分享，视频采用兼容性更好的绘制方式，CPU 占用较高，且尚未在 Windows 7 实机上测试。Windows 7 安装包维持 1.24.0 的功能，后续只修复问题，不再新增功能。编译方法见 [`windows7/README.md`](windows7/README.md)。 |
 | Android、Android TV | Android 7.0 或更高版本。 |
 | iOS | iOS 15.0 或更高版本。 |
-| macOS | macOS 12.0 或更高版本。 |
-| Linux | x64，Ubuntu 24.04、Debian 13 或同等较新的发行版（需要 libmpv.so.2）。需要安装 libmpv，Ubuntu 和 Debian 可执行 `sudo apt install libmpv-dev mpv`。解压后运行其中的 `simple_live_app`。 |
+| macOS | macOS 12.0 或更高版本。安装包未经公证，首次打开被拦截时，可在“系统设置 → 隐私与安全性”中点按“仍要打开”。 |
+| Linux | x64，Ubuntu 24.04、Debian 13 或同等较新的发行版（需要 libmpv.so.2）。需要安装 libmpv，Ubuntu 和 Debian 可执行 `sudo apt install libmpv-dev mpv`。解压后运行其中的 `simple_live_app`。可选组件有 curl、xdg-utils、wl-clipboard 或 xclip、libsecret-tools、libwebkit2gtk-4.1-0 和中文字体，用途见压缩包中的 README.txt。默认经 X11 运行，如需直接使用 Wayland，请设置环境变量 `SIMPLE_LIVE_WAYLAND=1`。 |
 
 ## 参考及引用
 

@@ -67,7 +67,7 @@ class BiliBiliAccountService extends GetxService {
       } else if (result["code"] == -101) {
         // -101：账号未登录，登录已失效
         logout();
-        SmartDialog.showToast("哔哩哔哩登录已失效，请重新登录");
+        SmartDialog.showToast("哔哩哔哩登录已失效，请重新登录".t);
       } else {
         // 其他错误（如风控）不能说明登录失效，不退出
         throw Exception("code ${result["code"]}");
@@ -78,7 +78,7 @@ class BiliBiliAccountService extends GetxService {
       }
       // 校验失败（如开机时网络未就绪）不退出登录，站点照常带着保存的 Cookie
       Log.w("哔哩哔哩账号校验失败：${e.runtimeType}");
-      SmartDialog.showToast("获取哔哩哔哩用户信息失败，可前往账号管理重试");
+      SmartDialog.showToast("没读到哔哩哔哩账号信息，可到账号管理重试".t);
     }
   }
 

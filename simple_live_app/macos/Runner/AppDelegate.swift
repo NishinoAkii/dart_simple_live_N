@@ -6,10 +6,19 @@ class AppDelegate: FlutterAppDelegate {
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     return true
   }
+
+  /// 程序开着时又从访达、启动台打开了一次：一键静音“静音并最小化”藏起的窗口交给 Dart 显示出来
+  override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if !flag {
+      OpenLinkChannel.shared.showFromReopen()
+    }
+    return true
+  }
 }
 
 /// 从外部打开直播间（通道 simple_live/open_link，Dart 端是 lib/services/open_link_service.dart）。
-/// 本 App 的链接交给 Dart（open）；Dart 就绪前收到的先存着，Dart 调用 ready 时取走
+/// 本 App 的链接、拖进窗口的文字交给 Dart（open）；Dart 就绪前收到的先存着，Dart 调用 ready 时取走。
+/// 窗口都藏着时又打开了程序，告诉 Dart 显示窗口（show）
 final class OpenLinkChannel: NSObject, FlutterAppLifecycleDelegate {
   static let shared = OpenLinkChannel()
 
@@ -46,6 +55,18 @@ final class OpenLinkChannel: NSObject, FlutterAppLifecycleDelegate {
       handled = true
     }
     return handled
+  }
+
+  /// 拖进窗口的链接、文字（MainFlutterWindow.swift 的 LinkDropView）
+  func receiveDropped(_ text: String) {
+    receive(text)
+  }
+
+  /// 窗口都藏着时又打开了程序：让 Dart 显示窗口（open_link_service.dart 的 show）
+  func showFromReopen() {
+    if ready, let channel = channel {
+      channel.invokeMethod("show", arguments: nil)
+    }
   }
 
   private func receive(_ text: String) {

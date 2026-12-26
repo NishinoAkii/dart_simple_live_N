@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:simple_live_tv_app/i18n/i18n.dart';
 import 'package:simple_live_tv_app/requests/custom_log_interceptor.dart';
 import 'package:simple_live_tv_app/requests/http_error.dart';
 
@@ -50,7 +51,7 @@ class HttpClient {
         throw HttpError(e.message ?? "",
             statusCode: e.response?.statusCode ?? 0);
       } else {
-        throw HttpError("发送GET请求失败");
+        throw HttpError("发送GET请求失败".t);
       }
     }
   }
@@ -83,7 +84,7 @@ class HttpClient {
         throw HttpError(e.message ?? "",
             statusCode: e.response?.statusCode ?? 0);
       } else {
-        throw HttpError("发送GET请求失败");
+        throw HttpError("发送GET请求失败".t);
       }
     }
   }
@@ -116,7 +117,7 @@ class HttpClient {
         throw HttpError(e.message ?? "",
             statusCode: e.response?.statusCode ?? 0);
       } else {
-        throw HttpError("发送GET请求失败");
+        throw HttpError("发送GET请求失败".t);
       }
     }
   }
@@ -156,7 +157,7 @@ class HttpClient {
         throw HttpError(e.message ?? "",
             statusCode: e.response?.statusCode ?? 0);
       } else {
-        throw HttpError("发送POST请求失败");
+        throw HttpError("发送POST请求失败".t);
       }
     }
   }
@@ -188,7 +189,7 @@ class HttpClient {
       if (e is DioException && e.type == DioExceptionType.badResponse) {
         return e.response!;
       } else {
-        throw HttpError("发送HEAD请求失败");
+        throw HttpError("发送HEAD请求失败".t);
       }
     }
   }

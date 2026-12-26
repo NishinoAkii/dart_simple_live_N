@@ -64,6 +64,12 @@ void main() {
       expect(DouyuCookie.merge('', 'x=1'), 'x=1');
     });
 
+    test('去掉一项：名字不分大小写，其余的位置不变', () {
+      expect(DouyuCookie.remove('a=1; LTP0=x; b=2', 'ltp0'), 'a=1; b=2');
+      expect(DouyuCookie.remove('a=1', 'LTP0'), 'a=1');
+      expect(DouyuCookie.remove('', 'LTP0'), '');
+    });
+
     test('Set-Cookie 只取每条开头的“名=值”', () {
       expect(
         DouyuCookie.fromSetCookie([
@@ -84,6 +90,8 @@ void main() {
       expect(DouyuCookie.expired(earlier, now: now), isTrue);
       expect(DouyuCookie.expired('acf_uid=1', now: now), isTrue);
       expect(DouyuCookie.expired('acf_jwt_token=not.a-jwt', now: now), isTrue);
+      expect(DouyuCookie.expiry(later), _seconds(now) + 3600);
+      expect(DouyuCookie.expiry('acf_uid=1'), isNull);
     });
   });
 
@@ -283,6 +291,25 @@ void main() {
         expect(request.headers['Cookie'], 'dy_did=D;LTP0=L');
         expect(request.followRedirects, isFalse);
       }
+    });
+
+    test('续期时斗鱼重新下发了 LTP0：结果里带着，App 用它换掉旧的', () async {
+      var exp = _seconds(DateTime.now()) + 7 * 24 * 3600;
+      var passport = _Passport(
+        (_) => _reply(
+          '',
+          setCookie: [
+            'acf_jwt_token=${_jwt(exp)}; Path=/',
+            'LTP0=L2; Domain=passport.douyu.com; Path=/; HttpOnly',
+          ],
+        ),
+      );
+      var cookie = await renewDouyuCookie(
+        deviceId: 'D',
+        ltp0: 'L',
+        dio: Dio()..httpClientAdapter = passport,
+      );
+      expect(DouyuCookie.read(cookie, 'LTP0'), 'L2');
     });
 
     test('没有 acf_jwt_token 时，acf_uid 和 acf_auth 都在也算登录了', () async {

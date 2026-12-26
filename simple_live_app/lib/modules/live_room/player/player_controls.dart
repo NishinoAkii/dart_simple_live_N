@@ -929,7 +929,7 @@ Widget buildDanmuView(VideoState videoState, LiveRoomController controller) {
       emoteScale: AppSettingsController.instance.effectiveEmoteScale,
       opacity: AppSettingsController.instance.danmuOpacity.value,
       //strokeWidth: AppSettingsController.instance.danmuStrokeWidth.value,
-      fontWeight: AppSettingsController.instance.danmuFontWeight.value,
+      fontWeight: AppSettingsController.instance.danmakuFontWeight,
     ),
   );
   return Positioned.fill(

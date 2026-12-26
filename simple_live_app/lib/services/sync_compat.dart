@@ -658,6 +658,58 @@ class SyncCompat {
     return result;
   }
 
+  /// 存档里没有整份设置（设置文件的 data 不是 Map，别的设备首次上传时可能这样），
+  /// 只有解开的账号：账号合并进本机设置，其余设置一项不动，存档里没有的账号也不退出。
+  /// 新平台账号和抖音 Cookie 按 [syncAccounts]、哔哩哔哩按 [syncBilibili]（同自动同步），
+  /// 别的项不收。手动恢复和自动同步都用这个
+  static Map<String, dynamic> mergeAccountSettings(
+    Map local,
+    Map<String, dynamic> accounts, {
+    required bool syncAccounts,
+    required bool syncBilibili,
+  }) {
+    var result = <String, dynamic>{
+      for (var entry in local.entries) entry.key.toString(): entry.value,
+    };
+    accounts.forEach((key, value) {
+      if (value == null || value == "") {
+        return;
+      }
+      var sync = key == LocalStorageService.kBilibiliCookie
+          ? syncBilibili
+          : autoAccountKeys.contains(key) && syncAccounts;
+      if (sync) {
+        result[key] = value;
+      }
+    });
+    return result;
+  }
+
+  /// 只写入 [mergeAccountSettings] 改了的项，返回账号有没有变
+  static Future<bool> restoreAccountSettings(
+    Map<String, dynamic> accounts, {
+    required bool syncAccounts,
+    required bool syncBilibili,
+  }) async {
+    var local = LocalStorageService.instance.plainSettings();
+    var merged = mergeAccountSettings(
+      local,
+      accounts,
+      syncAccounts: syncAccounts,
+      syncBilibili: syncBilibili,
+    );
+    var changed = <String, dynamic>{
+      for (var entry in merged.entries)
+        if (local[entry.key] != entry.value) entry.key: entry.value,
+    };
+    if (changed.isEmpty) {
+      return false;
+    }
+    await LocalStorageService.instance.settingsBox
+        .putAll(DeviceSecrets.instance.protectSettings(changed));
+    return true;
+  }
+
   /// 自动同步写入设置，返回账号有没有变（变了才需要重新读取账号）
   static Future<bool> restoreAutoSettings(
     Map<String, dynamic> main,

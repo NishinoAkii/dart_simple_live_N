@@ -1425,15 +1425,17 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 controller.showAutoExitSheet();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.share_sharp),
-              title: Text("分享直播间".t),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () {
-                Get.back();
-                controller.share();
-              },
-            ),
+            // Linux 的系统分享只能交给邮件程序：只留“复制链接”
+            if (!Platform.isLinux)
+              ListTile(
+                leading: const Icon(Icons.share_sharp),
+                title: Text("分享直播间".t),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Get.back();
+                  controller.share();
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.copy),
               title: Text("复制链接".t),

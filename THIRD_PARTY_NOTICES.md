@@ -27,6 +27,12 @@ simple_live_N 依照 GPL-3.0 发布，许可全文见 [`LICENSE`](LICENSE)。与
 | D3D 着色器编译器 | `d3dcompiler_47.dll` | Microsoft 可再发行组件 | 随上述 ANGLE 发布提供 |
 | Windows 7 替代 DLL | `k32w7.dll`、`ws2w7.dll`、`ntdw7.dll`、`api-ms-win-core-*.dll` | GPL-3.0（本项目） | 本仓库的 [`windows7/`](windows7) |
 
+## Android 电视版安装包
+
+| 组件 | 许可 | 来源 |
+|---|---|---|
+| AndroidX Media3 ExoPlayer（含 HLS 模块） | Apache-2.0 | [androidx/media](https://github.com/androidx/media)，版本见 `simple_live_tv_app/android/app/build.gradle` |
+
 ## 源码中的第三方代码
 
 | 目录 | 内容 | 许可 |
@@ -35,4 +41,4 @@ simple_live_N 依照 GPL-3.0 发布，许可全文见 [`LICENSE`](LICENSE)。与
 | `simple_live_app/third_party/media_kit_libs_windows_video` | media_kit_libs_windows_video（含本项目的修改） | MIT，见该目录的 `LICENSE` |
 | `simple_live_app/third_party/canvas_danmaku` | canvas_danmaku（含本项目的修改） | MIT，见该目录的 `LICENSE` |
 
-Dart 依赖包的许可见各包自身，依赖列表见 `simple_live_app/pubspec.yaml` 和 `simple_live_core/pubspec.yaml`。
+Dart 依赖包的许可见各包自身，依赖列表见 `simple_live_app/pubspec.yaml`、`simple_live_tv_app/pubspec.yaml` 和 `simple_live_core/pubspec.yaml`。

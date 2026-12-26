@@ -234,6 +234,114 @@ void main() {
       expect(merged.containsKey(LocalStorageService.kDouyinCookie), isFalse);
     });
 
+    test("设置文件没有整份设置（data 不是 Map）：不新建 data，账号单独放", () async {
+      var key = await SyncVault.keyFor(davUser, davPassword,
+          iterations: fastIterations);
+      // 电视等首次上传、云端还没有设置时：data 是 null，只有加密的账号
+      var backup = SyncBackupFormat({
+        SyncBackupFormat.settingsFile: SyncBackupFormat.pack(null, null, {
+          SyncBackupFormat.dataTimeKey: 123,
+          SyncVault.extraKey: SyncVault.seal(
+            {LocalStorageService.kTwitchToken: twitchToken},
+            key!,
+            SyncVault.webDavContext(123),
+          ),
+        }),
+      });
+      var (opened, ok) = await SyncVault.openBackup(
+        backup,
+        user: davUser,
+        password: davPassword,
+        localSettings: const {},
+      );
+      expect(ok, isTrue);
+      // 恢复时 data 不是 Map 就不当作整份设置
+      expect(opened.main(SyncBackupFormat.settingsFile), isNull);
+      expect(
+        opened.extraMap(
+            SyncBackupFormat.settingsFile, SyncVault.accountsOnlyKey),
+        {LocalStorageService.kTwitchToken: twitchToken},
+      );
+      // 存档里没有哔哩哔哩账号：不放账号文件，手动恢复时本机不退出
+      expect(opened.has(SyncBackupFormat.bilibiliAccountFile), isFalse);
+      var withBili = SyncVault.withAccounts(
+        backup,
+        {LocalStorageService.kBilibiliCookie: biliCookie},
+      );
+      expect(
+        withBili.main(SyncBackupFormat.bilibiliAccountFile),
+        {"cookie": biliCookie},
+      );
+
+      // 有整份设置的存档照旧放回 data，文件里自带的这一项不认
+      var full = SyncVault.withAccounts(
+        SyncBackupFormat({
+          SyncBackupFormat.settingsFile: SyncBackupFormat.pack(
+            {"DanmuSize": 16},
+            null,
+            {
+              SyncVault.accountsOnlyKey: {"x": "y"}
+            },
+          ),
+        }),
+        {LocalStorageService.kTwitchToken: twitchToken},
+      );
+      expect(
+        full.main(SyncBackupFormat.settingsFile),
+        {"DanmuSize": 16, LocalStorageService.kTwitchToken: twitchToken},
+      );
+      expect(
+        full.extraMap(SyncBackupFormat.settingsFile, SyncVault.accountsOnlyKey),
+        isNull,
+      );
+      expect(
+        full.main(SyncBackupFormat.bilibiliAccountFile),
+        {"cookie": ""},
+      );
+    });
+
+    test("只合并账号：其余设置一项不动，存档里没有的账号不退出，按同步选项", () {
+      var local = {
+        "DanmuSize": 16,
+        LocalStorageService.kReplayLine: "local-line",
+        LocalStorageService.kTwitchToken: "local-twitch",
+        LocalStorageService.kKickToken: "local-kick",
+        LocalStorageService.kBilibiliCookie: "local-bili",
+      };
+      var cloud = {
+        LocalStorageService.kTwitchToken: twitchToken,
+        LocalStorageService.kDouyinCookie: douyinCookie,
+        LocalStorageService.kBilibiliCookie: biliCookie,
+        LocalStorageService.kKickToken: "",
+        // 不是账号的项不收
+        "DanmuSize": 99,
+      };
+      var merged = SyncCompat.mergeAccountSettings(
+        local,
+        cloud,
+        syncAccounts: true,
+        syncBilibili: true,
+      );
+      expect(merged, {
+        "DanmuSize": 16,
+        LocalStorageService.kReplayLine: "local-line",
+        LocalStorageService.kTwitchToken: twitchToken,
+        LocalStorageService.kKickToken: "local-kick",
+        LocalStorageService.kBilibiliCookie: biliCookie,
+        LocalStorageService.kDouyinCookie: douyinCookie,
+      });
+      // 关掉账号同步：一项都不收
+      expect(
+        SyncCompat.mergeAccountSettings(
+          local,
+          cloud,
+          syncAccounts: false,
+          syncBilibili: false,
+        ),
+        local,
+      );
+    });
+
     test("官方版和旧版的存档没有加密的一项，原样恢复", () async {
       var backup = SyncBackupFormat({
         SyncBackupFormat.settingsFile: SyncBackupFormat.pack({

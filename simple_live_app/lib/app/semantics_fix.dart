@@ -16,11 +16,12 @@ import 'package:flutter/widgets.dart';
 ///
 /// 做法：框架发给引擎的每一批语义更新先过一遍 [SemanticsReconciler]，引擎收到的永远是
 /// 一棵完整的树：暂时没有父节点的先留着，等有节点把它列为子节点时再连同内容一起发。
-/// 只在 Windows 上启用；闪退本身另有 windows/runner/a11y_guard.cpp 兜底。
+/// Windows、macOS 上启用（两边引擎的 AXTree 是同一份代码）；Windows 的闪退本身另有
+/// windows/runner/a11y_guard.cpp 兜底。
 class SemanticsFix {
   /// 在 main() 最开头、任何 WidgetsFlutterBinding.ensureInitialized() 之前调用
   static void install() {
-    if (!Platform.isWindows) {
+    if (!Platform.isWindows && !Platform.isMacOS) {
       return;
     }
     _FixBinding();
