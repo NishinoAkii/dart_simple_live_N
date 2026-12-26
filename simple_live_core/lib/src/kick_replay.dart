@@ -27,6 +27,7 @@ import 'package:simple_live_core/src/common/core_text.dart';
 /// （[PlayLogin.enabled]）时按游客读取。
 ///
 /// - 回放列表一次返回全部（三十条左右，忽略翻页参数），按开播时间倒序；
+///   播放地址在 web.kick.com 的新版接口里（见 [_webVideoIds]）；
 /// - 剪辑列表每页 20 条，用 nextCursor 翻页；
 /// - 聊天回放只能按时刻读取：每次返回从该时刻起 [kKickChatWindowSeconds] 秒内、
 ///   按时间正序的前 25 条左右；消息时间只精确到秒，响应里的 cursor 是本页最后
@@ -61,14 +62,15 @@ mixin KickReplay implements LiveReplaySite, LiveReplayAvPlayerSite {
   /// 重试即可；网络抖动、限流、服务器错误也重试几次。
   /// 404 时抛出 [notFound]，[notFound] 为 null 时返回 null。
   /// [withLogin] 为 true 且已登录时带上登录令牌（与网页端相同：Bearer 加会话
-  /// Cookie）；KickHttp 不写日志
+  /// Cookie）；KickHttp 不写日志。[host] 为 web.kick.com 时读新版接口
   Future<dynamic> _replayJson(
     String path, {
     Map<String, String>? query,
     String? notFound = "Kick 回放不存在或已被删除(404)",
     bool withLogin = false,
+    String host = "kick.com",
   }) async {
-    var url = Uri.https("kick.com", path, query);
+    var url = Uri.https(host, path, query);
     var login = withLogin && token.isNotEmpty;
     KickHttpResponse? response;
     for (var attempt = 0; attempt < 4; attempt++) {
@@ -238,6 +240,61 @@ mixin KickReplay implements LiveReplaySite, LiveReplayAvPlayerSite {
     return data;
   }
 
+  /// 频道 id →（开播时间的秒数 → web.kick.com 新版接口里这一场的视频 id）。
+  ///
+  /// 2026 年 12 月起旧列表里的 source 一律为空，播放地址改在新版接口的视频
+  /// 详情（recording_url）里，游客也能读。新旧两份列表的 id 不同，按开播时间
+  /// （精确到秒，两边一致）对应。新版列表里每场的截图要登录才能读取，封面不换
+  final Map<int, Map<int, String>> _webVideoIds = {};
+
+  /// 新版接口里开播时间为 [data].origin 的那场回放的播放地址；对应不上或
+  /// 没有地址时为空。新开播的场次不在记下的列表里时重读一次列表
+  Future<String> _webRecordingUrl(
+    KickReplayData data, {
+    required bool login,
+  }) async {
+    var origin = data.origin;
+    if (data.channelId == 0 || origin == null) {
+      return "";
+    }
+    var second = origin.millisecondsSinceEpoch ~/ 1000;
+    var id = _webVideoIds[data.channelId]?[second];
+    if (id == null) {
+      var list = await _replayJson(
+        "/api/v1/channels/${data.channelId}/videos",
+        host: "web.kick.com",
+        notFound: null,
+        withLogin: login,
+      );
+      var items = list is Map && list["data"] is List
+          ? list["data"] as List
+          : const [];
+      var ids = <int, String>{};
+      for (var item in items.whereType<Map>()) {
+        var start = parseKickTime(item["start_time"]);
+        var webId = item["id"]?.toString() ?? "";
+        if (start != null && webId.isNotEmpty) {
+          ids[start.millisecondsSinceEpoch ~/ 1000] = webId;
+        }
+      }
+      _webVideoIds[data.channelId] = ids;
+      id = ids[second];
+    }
+    if (id == null) {
+      return "";
+    }
+    var detail = await _replayJson(
+      "/api/v1/channels/${data.channelId}/videos/$id",
+      host: "web.kick.com",
+      notFound: null,
+      withLogin: login,
+    );
+    if (detail is! Map) {
+      return "";
+    }
+    return detail["data"]?["recording_url"]?.toString() ?? "";
+  }
+
   /// 在频道回放列表里找回放 [uuid]，返回（频道 slug, 列表项）；找不到时为 null。
   /// 频道按 [slug]、读过的列表、[setReplayChannel] 的顺序确定。
   /// 没读过、还在直播（时长在变）或读的时候用的登录与现在不同时重新读一次
@@ -386,13 +443,25 @@ mixin KickReplay implements LiveReplaySite, LiveReplayAvPlayerSite {
         : (await getReplayDetail(replayId: detail.id)).data as KickReplayData;
     var status = _videoItems[detail.id]?.$2["video"]?["status"]?.toString();
     var login = _loginVideos.contains(detail.id);
-    if (data.source.isEmpty) {
+    // 剪辑不带登录读，登录帮不上
+    var clip = detail.id.startsWith("clip_");
+    var source = data.source;
+    if (source.isEmpty && !clip) {
+      // 旧列表不再给地址，到新版接口的视频详情里取
+      try {
+        source = await _webRecordingUrl(data, login: login);
+      } on CoreError catch (e) {
+        if (e.message.isNotEmpty) {
+          rethrow;
+        }
+        CoreLog.w("Kick 回放取流：新版接口没读成（${e.statusCode}）");
+      }
+    }
+    if (source.isEmpty) {
       CoreLog.w(
         "Kick 回放取流：列表里没有播放地址（${_listMode(login)}，"
         "状态 ${status ?? "未知"}）",
       );
-      // 剪辑不带登录读，登录帮不上
-      var clip = detail.id.startsWith("clip_");
       throw CoreError(
         clip
             ? "这个回放暂时无法播放".t
@@ -410,13 +479,13 @@ mixin KickReplay implements LiveReplaySite, LiveReplayAvPlayerSite {
       "user-agent": KickSite.kUserAgent,
       "referer": "https://kick.com/",
     };
-    var text = await HttpClient.instance.getText(data.source, header: headers);
-    var variants = parseHlsMaster(text, Uri.parse(data.source));
+    var text = await HttpClient.instance.getText(source, header: headers);
+    var variants = parseHlsMaster(text, Uri.parse(source));
     if (variants.isEmpty) {
       // 剪辑只有一路码流，地址本身就是媒体播放列表
       if (text.contains("#EXTINF")) {
         return LiveReplayPlayInfo(
-          url: data.source,
+          url: source,
           headers: headers,
           qualities: [LiveReplayQuality(id: 0, name: "原画")],
           quality: 0,

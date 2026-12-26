@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.29.1 (12905)
+
+### Fixed
+
+- Fixed Kick replays not playing.
+
 ## 1.29.0 (12904)
 
 ### New
