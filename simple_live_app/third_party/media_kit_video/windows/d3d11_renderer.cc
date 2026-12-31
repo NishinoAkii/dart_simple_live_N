@@ -35,6 +35,7 @@ D3D11Renderer::~D3D11Renderer() {
     std::lock_guard<std::mutex> lock(retired_mutex_);
     retired_.clear();
   }
+  render_texture_.Reset();
   texture_.Reset();
   d3d_11_device_context_.Reset();
   d3d_11_device_.Reset();
@@ -64,6 +65,10 @@ void D3D11Renderer::ReleaseRetired(int64_t tag) {
 
 void D3D11Renderer::ProducerCommit() {
   if (d3d_11_device_context_) {
+    if (texture_ && render_texture_) {
+      d3d_11_device_context_->CopyResource(texture_.Get(),
+                                           render_texture_.Get());
+    }
     d3d_11_device_context_->Flush();
   }
 }
@@ -156,6 +161,20 @@ bool D3D11Renderer::CreateTexture(int64_t retire_tag) {
               << std::hex << hr << std::dec << ")" << std::endl;
     return false;
   }
+
+  // Private non-shared render target so mpv's Clear+Draw never exposes a
+  // cleared (black) frame on the shared texture while Flutter is sampling it.
+  D3D11_TEXTURE2D_DESC render_desc = desc;
+  render_desc.MiscFlags = 0;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> render_texture;
+  hr = d3d_11_device_->CreateTexture2D(&render_desc, nullptr, &render_texture);
+  if (FAILED(hr)) {
+    std::cout
+        << "media_kit: D3D11Renderer: CreateTexture2D (render target) failed (hr=0x"
+        << std::hex << hr << std::dec << ")" << std::endl;
+    return false;
+  }
+
   Microsoft::WRL::ComPtr<IDXGIResource> resource;
   HANDLE handle = nullptr;
   hr = texture.As(&resource);
@@ -176,6 +195,7 @@ bool D3D11Renderer::CreateTexture(int64_t retire_tag) {
       retired_.erase(retired_.begin());
     }
   }
+  render_texture_ = render_texture;
   texture_ = texture;
   shared_handle_.store(handle, std::memory_order_release);
   return true;

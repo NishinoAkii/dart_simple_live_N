@@ -162,6 +162,12 @@ void VideoOutput::NotifyRender() {
 
 void VideoOutput::Render() {
   if (texture_id_) {
+    if (render_context_ != nullptr) {
+      const uint64_t flags = mpv_render_context_update(render_context_);
+      if (!(flags & MPV_RENDER_UPDATE_FRAME)) {
+        return;
+      }
+    }
     // H/W
     if (d3d11_renderer_ != nullptr) {
       // mpv renders into the mailbox slot owned by the producer and flushes

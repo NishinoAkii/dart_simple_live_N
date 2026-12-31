@@ -42,8 +42,12 @@ class D3D11Renderer {
 
   ID3D11Device* device() const { return d3d_11_device_.Get(); }
 
-  // Texture for MPV_RENDER_PARAM_D3D11_FBO.
-  ID3D11Texture2D* render_target() const { return texture_.Get(); }
+  // Private offscreen render target for MPV_RENDER_PARAM_D3D11_FBO.
+  // mpv clears and draws into this texture, then ProducerCommit() copies the
+  // completed frame into the shared texture_ that Flutter reads. This keeps
+  // Flutter's shared handle stable (no GPU memory growth) while preventing
+  // Flutter from sampling a mid-clear / half-drawn black frame.
+  ID3D11Texture2D* render_target() const { return render_texture_.Get(); }
 
   explicit D3D11Renderer(int32_t width, int32_t height,
                          IDXGIAdapter* flutter_adapter = nullptr);
@@ -80,6 +84,7 @@ class D3D11Renderer {
 
   Microsoft::WRL::ComPtr<ID3D11Device> d3d_11_device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d_11_device_context_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> render_texture_;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> texture_;
   std::atomic<HANDLE> shared_handle_{nullptr};
 
