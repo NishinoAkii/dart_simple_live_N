@@ -162,22 +162,16 @@ void VideoOutput::NotifyRender() {
 
 void VideoOutput::Render() {
   if (texture_id_) {
-    if (render_context_ != nullptr) {
-      const uint64_t flags = mpv_render_context_update(render_context_);
-      if (!(flags & MPV_RENDER_UPDATE_FRAME)) {
-        return;
-      }
-    }
     // H/W
     if (d3d11_renderer_ != nullptr) {
-      // mpv renders into the mailbox slot owned by the producer and flushes
-      // its work to the immediate context before returning.
+      // mpv renders into the renderer's private texture and flushes its work
+      // to the immediate context before returning.
       mpv_d3d11_fbo fbo = {d3d11_renderer_->render_target()};
       mpv_render_param params[]{
           {MPV_RENDER_PARAM_D3D11_FBO, &fbo},
           {MPV_RENDER_PARAM_INVALID, nullptr},
       };
-      // Publish the slot only if mpv actually rendered into it.
+      // Copy the frame to the shared texture only if mpv actually rendered it.
       if (mpv_render_context_render(render_context_, params) >= 0) {
         mpv_render_context_report_swap(render_context_);
         d3d11_renderer_->ProducerCommit();
@@ -321,7 +315,7 @@ void VideoOutput::Resize(int64_t required_width, int64_t required_height) {
     
     auto texture = std::make_unique<FlutterDesktopGpuSurfaceDescriptor>();
     texture->struct_size = sizeof(FlutterDesktopGpuSurfaceDescriptor);
-    // Seed with the latest-completed-slot handle so Flutter has a valid
+    // Seed with the shared texture's handle so Flutter has a valid
     // surface even before the first mpv frame is committed.
     texture->handle = d3d11_renderer_->ReadHandleSnapshot();
     texture->width = texture->visible_width = d3d11_renderer_->width();

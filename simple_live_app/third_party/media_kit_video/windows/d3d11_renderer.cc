@@ -162,16 +162,15 @@ bool D3D11Renderer::CreateTexture(int64_t retire_tag) {
     return false;
   }
 
-  // Private non-shared render target so mpv's Clear+Draw never exposes a
-  // cleared (black) frame on the shared texture while Flutter is sampling it.
+  // mpv's target: same texture, not shared (see render_target())
   D3D11_TEXTURE2D_DESC render_desc = desc;
   render_desc.MiscFlags = 0;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> render_texture;
   hr = d3d_11_device_->CreateTexture2D(&render_desc, nullptr, &render_texture);
   if (FAILED(hr)) {
-    std::cout
-        << "media_kit: D3D11Renderer: CreateTexture2D (render target) failed (hr=0x"
-        << std::hex << hr << std::dec << ")" << std::endl;
+    std::cout << "media_kit: D3D11Renderer: CreateTexture2D (render target) "
+                 "failed (hr=0x"
+              << std::hex << hr << std::dec << ")" << std::endl;
     return false;
   }
 
