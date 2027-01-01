@@ -28,8 +28,9 @@
 
 #include "utils.h"
 
-// Owns the Direct3D 11 device mpv renders with, and the texture it renders
-// into. Flutter reads the same texture through its DXGI shared handle.
+// Owns the Direct3D 11 device mpv renders with, the private texture it renders
+// into, and the shared texture each finished frame is copied to. Flutter reads
+// the shared texture through its DXGI shared handle.
 //
 // The handle only changes when the size changes. Flutter's engine reopens the
 // shared texture whenever the handle it is given changes; doing that every
@@ -42,8 +43,10 @@ class D3D11Renderer {
 
   ID3D11Device* device() const { return d3d_11_device_.Get(); }
 
-  // Texture for MPV_RENDER_PARAM_D3D11_FBO.
-  ID3D11Texture2D* render_target() const { return texture_.Get(); }
+  // Texture for MPV_RENDER_PARAM_D3D11_FBO. Private, not the shared one: mpv
+  // clears it before drawing, and Flutter reading the shared texture at that
+  // moment showed a black frame. ProducerCommit() copies the finished frame.
+  ID3D11Texture2D* render_target() const { return render_texture_.Get(); }
 
   explicit D3D11Renderer(int32_t width, int32_t height,
                          IDXGIAdapter* flutter_adapter = nullptr);
@@ -61,8 +64,9 @@ class D3D11Renderer {
   // Safe from any thread.
   void ReleaseRetired(int64_t tag);
 
-  // Called after mpv rendered a frame: submits the work to the GPU now, so
-  // Flutter's device sees the finished frame.
+  // Called after mpv rendered a frame: copies it into the shared texture and
+  // submits the work to the GPU now, so Flutter's device sees the finished
+  // frame.
   void ProducerCommit();
 
   // Shared handle of the texture, for Flutter. Safe from any thread.
@@ -80,6 +84,9 @@ class D3D11Renderer {
 
   Microsoft::WRL::ComPtr<ID3D11Device> d3d_11_device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d_11_device_context_;
+  // mpv draws here; same size and format as texture_, not shared
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> render_texture_;
+  // the shared texture Flutter reads
   Microsoft::WRL::ComPtr<ID3D11Texture2D> texture_;
   std::atomic<HANDLE> shared_handle_{nullptr};
 

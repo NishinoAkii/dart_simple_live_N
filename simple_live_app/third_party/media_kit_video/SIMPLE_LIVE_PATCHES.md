@@ -31,7 +31,14 @@ The fork's 4-slot mailbox is replaced by one texture per size: Flutter's
 engine reopens the shared texture whenever the handle changes, and with a
 handle per frame the process's GPU dedicated usage grew by about one frame
 (8 MB at 1080p) per frame without coming back down (measured 52 GB "used"
-after 75 s). With a stable handle it stays flat, as with the old ANGLE path. Unlike the fork, the plugin links libmpv directly (no runtime
+after 75 s). With a stable handle it stays flat, as with the old ANGLE path.
+mpv does not draw into that shared texture directly: it clears its target
+before drawing, and Flutter reading the texture at that moment showed single
+black frames (58 in 7 minutes of 1080p60, none afterwards). mpv draws into a
+private texture of the same size, and `ProducerCommit()` copies each finished
+frame into the shared one (from simple_live_N PR #9 by xiongxuxx). The copy
+is not synchronized with Flutter's read, so a torn frame is possible in
+theory; a black one is not. Unlike the fork, the plugin links libmpv directly (no runtime
 symbol binding), so the Dart side is unchanged. ANGLE is gone; software
 rendering is still the fallback. Needs the libmpv from
 `third_party/media_kit_libs_windows_video`.
