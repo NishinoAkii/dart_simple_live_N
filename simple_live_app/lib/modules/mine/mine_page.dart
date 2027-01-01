@@ -11,6 +11,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/app_update/app_update_service.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
 
@@ -19,6 +20,8 @@ class MinePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 首页的玻璃底栏浮在列表上时，底部多留出它的高度
+    var inset = GlassBarInset.of(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: Get.isDarkMode
           ? SystemUiOverlayStyle.light.copyWith(
@@ -28,8 +31,9 @@ class MinePage extends StatelessWidget {
               systemNavigationBarColor: Colors.transparent,
             ),
       child: SafeArea(
+        bottom: inset == 0,
         child: ListView(
-          padding: AppStyle.edgeInsetsA4,
+          padding: AppStyle.edgeInsetsA4.copyWith(bottom: 4 + inset),
           children: [
             AppStyle.vGap12,
             ListTile(

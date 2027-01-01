@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/widgets/auto_load_more.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/status/app_empty_widget.dart';
 import 'package:simple_live_app/widgets/status/app_error_widget.dart';
 import 'package:simple_live_app/widgets/status/app_loadding_widget.dart';
@@ -42,6 +43,11 @@ class PageGridView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 首页的玻璃底栏浮在列表上时，底部多留出它的高度
+    var inset = GlassBarInset.of(context);
+    var padding = inset == 0
+        ? this.padding
+        : (this.padding ?? EdgeInsets.zero) + EdgeInsets.only(bottom: inset);
     return Obx(() {
       var slivers = sliverBuilder?.call(context);
       return Stack(
@@ -83,7 +89,7 @@ class PageGridView extends StatelessWidget {
             ),
           ),
           Positioned(
-            bottom: 0,
+            bottom: inset,
             left: 0,
             right: 0,
             child: // 加载更多按钮
@@ -103,7 +109,7 @@ class PageGridView extends StatelessWidget {
             ),
           ),
           Positioned(
-            bottom: 12,
+            bottom: 12 + inset,
             right: 12,
             child: // 加载更多按钮
                 Visibility(

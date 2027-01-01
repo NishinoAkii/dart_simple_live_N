@@ -12,6 +12,7 @@ import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/user_card/live_user_card.dart';
 import 'package:simple_live_app/widgets/keep_typing.dart';
 import 'package:simple_live_app/widgets/compact_buttons.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/emote_text.dart';
 import 'package:simple_live_app/widgets/tail_list_view.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -69,44 +70,46 @@ class LiveChatSearchView extends StatelessWidget {
                   Positioned(
                     top: top + 4,
                     right: 4,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        FloatingRoundButton(
-                          tooltip: "导出弹幕（ASS）".t,
-                          icon: Icons.file_download_outlined,
-                          onPressed: () => showLiveExportDialog(controller),
-                        ),
-                        FloatingRoundButton(
-                          tooltip: AppSettingsController
-                                  .instance.chatNewestAtBottom.value
-                              ? "最新在下，点击切换为最新在上".t
-                              : "最新在上，点击切换为最新在下".t,
-                          icon: AppSettingsController
-                                  .instance.chatNewestAtBottom.value
-                              ? Icons.arrow_downward
-                              : Icons.arrow_upward,
-                          onPressed: () {
-                            var settings = AppSettingsController.instance;
-                            settings.setChatNewestAtBottom(
-                                !settings.chatNewestAtBottom.value);
-                            // 换了方向从最新的一端看起
-                            controller.chatList.jumpToLatest();
-                            controller.chatSearchList.jumpToLatest();
-                          },
-                        ),
-                        FloatingRoundButton(
-                          tooltip: "搜索弹幕".t,
-                          icon: Icons.search,
-                          onPressed: () {
-                            if (portrait) {
-                              showLiveChatSearchSheet(controller);
-                            } else {
-                              controller.openChatSearch();
-                            }
-                          },
-                        ),
-                      ],
+                    child: GlassGroup(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FloatingRoundButton(
+                            tooltip: "导出弹幕（ASS）".t,
+                            icon: Icons.file_download_outlined,
+                            onPressed: () => showLiveExportDialog(controller),
+                          ),
+                          FloatingRoundButton(
+                            tooltip: AppSettingsController
+                                    .instance.chatNewestAtBottom.value
+                                ? "最新在下，点击切换为最新在上".t
+                                : "最新在上，点击切换为最新在下".t,
+                            icon: AppSettingsController
+                                    .instance.chatNewestAtBottom.value
+                                ? Icons.arrow_downward
+                                : Icons.arrow_upward,
+                            onPressed: () {
+                              var settings = AppSettingsController.instance;
+                              settings.setChatNewestAtBottom(
+                                  !settings.chatNewestAtBottom.value);
+                              // 换了方向从最新的一端看起
+                              controller.chatList.jumpToLatest();
+                              controller.chatSearchList.jumpToLatest();
+                            },
+                          ),
+                          FloatingRoundButton(
+                            tooltip: "搜索弹幕".t,
+                            icon: Icons.search,
+                            onPressed: () {
+                              if (portrait) {
+                                showLiveChatSearchSheet(controller);
+                              } else {
+                                controller.openChatSearch();
+                              }
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ),
               ],

@@ -24,6 +24,7 @@ import 'package:simple_live_app/widgets/follow_actions_sheet.dart';
 import 'package:simple_live_app/widgets/desktop_refresh_button.dart';
 import 'package:simple_live_app/widgets/external_display_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/video_stats_overlay.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
@@ -54,6 +55,89 @@ Widget playerControls(
       );
     }),
   );
+}
+
+/// 玻璃控制栏离播放器边缘多远；没开玻璃时是 0，栏贴着边
+double get playerGlassInset => GlassStyle.enabled ? 8 : 0;
+
+/// 视频上面的一块玻璃，直播间和回放的控制层用，只在 [GlassStyle.enabled] 时构建。
+/// 隐藏的时候控制层还在树里（移到画面外或者变透明），这时只留 [child]，不画玻璃
+class PlayerGlass extends StatefulWidget {
+  final bool shown;
+  final double radius;
+  final Widget child;
+  const PlayerGlass({
+    required this.shown,
+    required this.radius,
+    required this.child,
+    super.key,
+  });
+
+  @override
+  State<PlayerGlass> createState() => _PlayerGlassState();
+}
+
+class _PlayerGlassState extends State<PlayerGlass> {
+  /// 加上、去掉玻璃时里面的状态（横着滑到哪、淡出到一半）留着
+  final _content = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    var content = KeyedSubtree(key: _content, child: widget.child);
+    if (!widget.shown) {
+      return content;
+    }
+    return GlassSurface(
+      kind: GlassKind.clear,
+      radius: widget.radius,
+      child: content,
+    );
+  }
+}
+
+/// 浮在视频上的玻璃控制栏，离安全区 [playerGlassInset]，至少 48 高
+class PlayerGlassBar extends StatelessWidget {
+  final bool shown;
+
+  /// 安全区
+  final EdgeInsets safe;
+
+  /// 栏里面左右的边距
+  final double side;
+
+  /// 单行的栏两端是半圆
+  final double radius;
+  final Widget child;
+  const PlayerGlassBar({
+    required this.shown,
+    required this.safe,
+    required this.child,
+    this.side = 0,
+    this.radius = 24,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: safe + EdgeInsets.all(playerGlassInset),
+      child: PlayerGlass(
+        shown: shown,
+        radius: radius,
+        // 透明底色：点在栏的空处不落到下面的画面上，和原来的渐变底一样
+        child: ColoredBox(
+          color: Colors.transparent,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: side),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 双击：落在视频信息浮层上时只隐藏浮层，别处照常（全屏/退出全屏）
@@ -131,98 +215,124 @@ Widget buildFullControls(
           ),
         ),
 
-        // 左下角连麦标签、SC 和礼物（共用位置和队列）。放在手势层上面，连麦标签才点得到；
-        // 底部栏出来时跟着让到它上面，不挡按钮
-        Obx(
-          () => Visibility(
-            visible: showPlayerNotices(controller),
-            child: AnimatedPositioned(
-              duration: const Duration(milliseconds: 200),
-              left: 24,
-              bottom: (controller.showControlsState.value &&
-                      !controller.lockControlsState.value)
-                  ? 80 + padding.bottom + 8
-                  : 24,
-              child: PlayerNoticeOverlay(controller: controller),
-            ),
-          ),
-        ),
-
-        // 顶部
-        Obx(
-          () => AnimatedPositioned(
-            left: 0,
-            right: 0,
-            top: (controller.showControlsState.value &&
-                    !controller.lockControlsState.value)
-                ? 0
-                : -(48 + padding.top),
-            duration: const Duration(milliseconds: 200),
-            child: buildFullTopBar(controller, padding),
-          ),
-        ),
-        // 底部
-        Obx(
-          () => AnimatedPositioned(
-            left: 0,
-            right: 0,
-            bottom: (controller.showControlsState.value &&
-                    !controller.lockControlsState.value)
-                ? 0
-                : -(80 + padding.bottom),
-            duration: const Duration(milliseconds: 200),
-            child: buildFullBottomBar(controller, padding, volumeButtonkey),
-          ),
-        ),
-
-        // 右侧锁定
-        Obx(
-          () => AnimatedPositioned(
-            top: 0,
-            bottom: 0,
-            right: controller.showControlsState.value
-                ? padding.right + 12
-                : -(64 + padding.right),
-            duration: const Duration(milliseconds: 200),
-            child: buildLockButton(controller),
-          ),
-        ),
-        // 右边锁形键上下：截图、录屏（设置里可以让它们一直显示）
-        Obx(
-          () => FullscreenCaptureButtons(
-            controller: controller.capture,
-            shown: controller.showControlsState.value &&
-                !controller.lockControlsState.value,
-            right: padding.right + 12,
-          ),
-        ),
-        // 左侧锁定
-        Obx(
-          () => AnimatedPositioned(
-            top: 0,
-            bottom: 0,
-            left: controller.showControlsState.value
-                ? padding.left + 12
-                : -(64 + padding.right),
-            duration: const Duration(milliseconds: 200),
-            child: buildLockButton(controller),
-          ),
-        ),
-        Obx(
-          () => Offstage(
-            offstage: !controller.showGestureTip.value,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade900,
-                  borderRadius: BorderRadius.circular(12),
+        // 通知、顶部栏、底部栏、锁定键、截图键：顶部栏、底部栏、锁定键互不重叠，玻璃放一组
+        Positioned.fill(
+          child: GlassGroup(
+            child: Stack(
+              children: [
+                // 左下角连麦标签、SC 和礼物（共用位置和队列）。放在手势层上面，连麦标签才点得到；
+                // 底部栏出来时跟着让到它上面，不挡按钮
+                Obx(
+                  () => Visibility(
+                    visible: showPlayerNotices(controller),
+                    child: AnimatedPositioned(
+                      duration: const Duration(milliseconds: 200),
+                      left: 24,
+                      bottom: (controller.showControlsState.value &&
+                              !controller.lockControlsState.value)
+                          ? 80 + padding.bottom + 8
+                          : 24,
+                      child: PlayerNoticeOverlay(controller: controller),
+                    ),
+                  ),
                 ),
-                child: Text(
-                  controller.gestureTipText.value,
-                  style: const TextStyle(fontSize: 18, color: Colors.white),
+
+                // 顶部
+                Obx(
+                  () => AnimatedPositioned(
+                    left: 0,
+                    right: 0,
+                    top: (controller.showControlsState.value &&
+                            !controller.lockControlsState.value)
+                        ? 0
+                        : -(48 + padding.top + playerGlassInset),
+                    duration: const Duration(milliseconds: 200),
+                    child: buildFullTopBar(
+                      controller,
+                      padding,
+                      shown: controller.showControlsState.value &&
+                          !controller.lockControlsState.value,
+                    ),
+                  ),
                 ),
-              ),
+                // 底部
+                Obx(
+                  () => AnimatedPositioned(
+                    left: 0,
+                    right: 0,
+                    bottom: (controller.showControlsState.value &&
+                            !controller.lockControlsState.value)
+                        ? 0
+                        : -(80 + padding.bottom),
+                    duration: const Duration(milliseconds: 200),
+                    child: buildFullBottomBar(
+                      controller,
+                      padding,
+                      volumeButtonkey,
+                      shown: controller.showControlsState.value &&
+                          !controller.lockControlsState.value,
+                    ),
+                  ),
+                ),
+
+                // 右侧锁定
+                Obx(
+                  () => AnimatedPositioned(
+                    top: 0,
+                    bottom: 0,
+                    right: controller.showControlsState.value
+                        ? padding.right + 12
+                        : -(64 + padding.right),
+                    duration: const Duration(milliseconds: 200),
+                    child: buildLockButton(
+                      controller,
+                      shown: controller.showControlsState.value,
+                    ),
+                  ),
+                ),
+                // 右边锁形键上下：截图、录屏（设置里可以让它们一直显示）
+                Obx(
+                  () => FullscreenCaptureButtons(
+                    controller: controller.capture,
+                    shown: controller.showControlsState.value &&
+                        !controller.lockControlsState.value,
+                    right: padding.right + 12,
+                  ),
+                ),
+                // 左侧锁定
+                Obx(
+                  () => AnimatedPositioned(
+                    top: 0,
+                    bottom: 0,
+                    left: controller.showControlsState.value
+                        ? padding.left + 12
+                        : -(64 + padding.right),
+                    duration: const Duration(milliseconds: 200),
+                    child: buildLockButton(
+                      controller,
+                      shown: controller.showControlsState.value,
+                    ),
+                  ),
+                ),
+                Obx(
+                  () => Offstage(
+                    offstage: !controller.showGestureTip.value,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade900,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          controller.gestureTipText.value,
+                          style: const TextStyle(fontSize: 18, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -257,7 +367,31 @@ Widget buildAssRecordIndicator(LiveRoomController controller) {
   );
 }
 
-Widget buildLockButton(LiveRoomController controller) {
+Widget buildLockButton(LiveRoomController controller, {bool shown = true}) {
+  if (GlassStyle.enabled) {
+    return Center(
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () {
+          controller.setLockState();
+        },
+        child: PlayerGlass(
+          shown: shown,
+          radius: 20,
+          child: SizedBox.square(
+            dimension: 40,
+            child: Icon(
+              controller.lockControlsState.value
+                  ? Icons.lock_outline_rounded
+                  : Icons.lock_open_outlined,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
   return Center(
     child: InkWell(
       onTap: () {
@@ -340,7 +474,9 @@ Widget buildControls(
           child: AnimatedPositioned(
             duration: const Duration(milliseconds: 200),
             left: 24,
-            bottom: controller.showControlsState.value ? 48 + 8 : 24,
+            bottom: controller.showControlsState.value
+                ? 48 + playerGlassInset + 8
+                : 24,
             child: PlayerNoticeOverlay(controller: controller),
           ),
         ),
@@ -349,9 +485,15 @@ Widget buildControls(
         () => AnimatedPositioned(
           left: 0,
           right: 0,
-          bottom: controller.showControlsState.value ? 0 : -48,
+          bottom:
+              controller.showControlsState.value ? 0 : -(48 + playerGlassInset),
           duration: const Duration(milliseconds: 200),
-          child: buildBottomBar(controller, isPortrait, volumeButtonkey),
+          child: buildBottomBar(
+            controller,
+            isPortrait,
+            volumeButtonkey,
+            shown: controller.showControlsState.value,
+          ),
         ),
       ),
       Obx(
@@ -440,12 +582,131 @@ Widget buildBarRow({
 /// 全屏和电脑小窗的底栏
 /// 全屏时的顶部栏：返回、视频信息、标题、时间，右边是截图、榜单、关注列表、
 /// 小窗（手机、平板）、更多。放在 Obx 里用（读了设置和窗口状态）
-Widget buildFullTopBar(LiveRoomController controller, EdgeInsets padding) {
+Widget buildFullTopBar(
+  LiveRoomController controller,
+  EdgeInsets padding, {
+  bool shown = true,
+}) {
   // 全屏时的时间（设置里可关闭）：电脑窗口全屏和小窗时任务栏还在，不显示
   var clockOn = AppSettingsController.instance.fullscreenClock.value &&
       !controller.windowFullState.value &&
       !controller.smallWindowState.value;
   var rank = controller.showRank;
+  // 一行按键，玻璃栏和原来的渐变栏都用它
+  Widget row(BuildContext context, BoxConstraints constraints) {
+    // 右边一组按键前面放时间：按键都放得下、标题还留得出一点地方时
+    var buttons = 5 +
+        (rank ? 1 : 0) +
+        (Platform.isAndroid || Platform.isIOS ? 1 : 0);
+    var clockWidth = TopBarClock.widthOf(context);
+    var clock = clockOn &&
+        constraints.maxWidth - buttons * 48 - 16 >=
+            clockWidth + kTopBarMinTitleWidth;
+    return Row(
+      children: [
+        IconButton(
+          onPressed: () {
+            if (controller.smallWindowState.value) {
+              controller.exitSmallWindow();
+            } else {
+              controller.exitFull();
+            }
+          },
+          icon: const Icon(
+            Icons.arrow_back,
+            color: Colors.white,
+            size: 24,
+          ),
+        ),
+        // 返回键右边：显示、隐藏视频信息
+        VideoStatsToggleButton(
+          controller: controller.capture,
+          color: Colors.white,
+        ),
+        AppStyle.hGap4,
+        Expanded(
+          child: Text(
+            "${controller.detail.value?.title} - ${controller.detail.value?.userName}",
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontSize: 16),
+          ),
+        ),
+        if (clock) const TopBarClock(),
+        AppStyle.hGap12,
+        // 截图键不进画面录制
+        CaptureButtonVisibility(
+          scope: controller.capture.scope,
+          child: IconButton(
+            onPressed: () {
+              controller.saveScreenshot();
+            },
+            icon: const Icon(
+              Icons.camera_alt_outlined,
+              color: Colors.white,
+              size: 24,
+            ),
+          ),
+        ),
+        // 榜单（设置里关掉“显示榜单”时没有）
+        if (rank)
+          IconButton(
+            tooltip: "榜单".t,
+            onPressed: () => showLiveRank(controller),
+            icon: const Icon(
+              Remix.trophy_line,
+              color: Colors.white,
+              size: 24,
+            ),
+          ),
+        IconButton(
+          onPressed: () {
+            showFollowUser(controller);
+          },
+          icon: const Icon(
+            Remix.play_list_2_line,
+            color: Colors.white,
+            size: 24,
+          ),
+        ),
+        Visibility(
+          visible: Platform.isAndroid || Platform.isIOS,
+          child: IconButton(
+            onPressed: () {
+              controller.enablePIP();
+            },
+            icon: const Icon(
+              Icons.picture_in_picture,
+              color: Colors.white,
+              size: 24,
+            ),
+          ),
+        ),
+        IconButton(
+          onPressed: () {
+            showPlayerSettings(controller);
+          },
+          icon: const Icon(
+            Icons.more_horiz,
+            color: Colors.white,
+            size: 24,
+          ),
+        ),
+      ],
+    );
+  }
+
+  if (GlassStyle.enabled) {
+    return PlayerGlassBar(
+      shown: shown,
+      safe: padding.copyWith(bottom: 0),
+      side: 4,
+      child: SizedBox(
+        height: 48,
+        child: LayoutBuilder(builder: row),
+      ),
+    );
+  }
   return Container(
     height: 48 + padding.top,
     padding: EdgeInsets.only(
@@ -463,108 +724,7 @@ Widget buildFullTopBar(LiveRoomController controller, EdgeInsets padding) {
         ],
       ),
     ),
-    child: LayoutBuilder(builder: (context, constraints) {
-      // 右边一组按键前面放时间：按键都放得下、标题还留得出一点地方时
-      var buttons = 5 +
-          (rank ? 1 : 0) +
-          (Platform.isAndroid || Platform.isIOS ? 1 : 0);
-      var clockWidth = TopBarClock.widthOf(context);
-      var clock = clockOn &&
-          constraints.maxWidth - buttons * 48 - 16 >=
-              clockWidth + kTopBarMinTitleWidth;
-      return Row(
-        children: [
-          IconButton(
-            onPressed: () {
-              if (controller.smallWindowState.value) {
-                controller.exitSmallWindow();
-              } else {
-                controller.exitFull();
-              }
-            },
-            icon: const Icon(
-              Icons.arrow_back,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-          // 返回键右边：显示、隐藏视频信息
-          VideoStatsToggleButton(
-            controller: controller.capture,
-            color: Colors.white,
-          ),
-          AppStyle.hGap4,
-          Expanded(
-            child: Text(
-              "${controller.detail.value?.title} - ${controller.detail.value?.userName}",
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
-            ),
-          ),
-          if (clock) const TopBarClock(),
-          AppStyle.hGap12,
-          // 截图键不进画面录制
-          CaptureButtonVisibility(
-            scope: controller.capture.scope,
-            child: IconButton(
-              onPressed: () {
-                controller.saveScreenshot();
-              },
-              icon: const Icon(
-                Icons.camera_alt_outlined,
-                color: Colors.white,
-                size: 24,
-              ),
-            ),
-          ),
-          // 榜单（设置里关掉“显示榜单”时没有）
-          if (rank)
-            IconButton(
-              tooltip: "榜单".t,
-              onPressed: () => showLiveRank(controller),
-              icon: const Icon(
-                Remix.trophy_line,
-                color: Colors.white,
-                size: 24,
-              ),
-            ),
-          IconButton(
-            onPressed: () {
-              showFollowUser(controller);
-            },
-            icon: const Icon(
-              Remix.play_list_2_line,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-          Visibility(
-            visible: Platform.isAndroid || Platform.isIOS,
-            child: IconButton(
-              onPressed: () {
-                controller.enablePIP();
-              },
-              icon: const Icon(
-                Icons.picture_in_picture,
-                color: Colors.white,
-                size: 24,
-              ),
-            ),
-          ),
-          IconButton(
-            onPressed: () {
-              showPlayerSettings(controller);
-            },
-            icon: const Icon(
-              Icons.more_horiz,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-        ],
-      );
-    }),
+    child: LayoutBuilder(builder: row),
   );
 }
 
@@ -574,8 +734,17 @@ const double kTopBarMinTitleWidth = 48;
 Widget buildFullBottomBar(
   LiveRoomController controller,
   EdgeInsets padding,
-  GlobalKey volumeButtonkey,
-) {
+  GlobalKey volumeButtonkey, {
+  bool shown = true,
+}) {
+  if (GlassStyle.enabled) {
+    return PlayerGlassBar(
+      shown: shown,
+      safe: padding.copyWith(top: 0),
+      side: 4,
+      child: _fullBottomRow(controller, volumeButtonkey),
+    );
+  }
   return Container(
     decoration: const BoxDecoration(
       gradient: LinearGradient(
@@ -592,249 +761,101 @@ Widget buildFullBottomBar(
       right: padding.right + 12,
       bottom: padding.bottom,
     ),
-    child: buildBarRow(
-      start: [
-        LivePauseButton(controller: controller),
-        IconButton(
-          onPressed: () {
-            controller.refreshRoom();
-          },
-          icon: const Icon(
-            Remix.refresh_line,
-            color: Colors.white,
-          ),
-        ),
-        VoiceViewButton(controller: controller),
-        Offstage(
-          offstage: controller.showDanmakuState.value,
-          child: IconButton(
-            onPressed: () => controller.showDanmakuState.value =
-                !controller.showDanmakuState.value,
-            icon: const ImageIcon(
-              AssetImage('assets/icons/icon_danmaku_open.png'),
-              size: 24,
-              color: Colors.white,
-            ),
-          ),
-        ),
-        Offstage(
-          offstage: !controller.showDanmakuState.value,
-          child: IconButton(
-            onPressed: () => controller.showDanmakuState.value =
-                !controller.showDanmakuState.value,
-            icon: const ImageIcon(
-              AssetImage('assets/icons/icon_danmaku_close.png'),
-              size: 24,
-              color: Colors.white,
-            ),
-          ),
-        ),
-        IconButton(
-          onPressed: () {
-            showDanmakuSettings(controller);
-          },
-          icon: const ImageIcon(
-            AssetImage('assets/icons/icon_danmaku_setting.png'),
-            size: 24,
-            color: Colors.white,
-          ),
-        ),
-        Obx(
-          () => Padding(
-            padding: const EdgeInsets.only(left: 8.0),
-            child: Text(
-              controller.playbackRate.value > 1.0
-                  ? "${controller.liveDuration.value}  ${controller.playbackRate.value.toStringAsFixed(2)}x"
-                  : controller.liveDuration.value,
-              style: const TextStyle(fontSize: 14, color: Colors.white),
-            ),
-          ),
-        ),
-        buildAssRecordIndicator(controller),
-      ],
-      end: [
-        buildVolumeButton(controller, volumeButtonkey),
-        TextButton(
-          onPressed: () {
-            showQualitesInfo(controller);
-          },
-          child: Obx(
-            () => Text(
-              controller.qualityLabel,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-            ),
-          ),
-        ),
-        TextButton(
-          onPressed: () {
-            showLinesInfo(controller);
-          },
-          child: Text(
-            controller.currentLineInfo.value,
-            style: const TextStyle(color: Colors.white, fontSize: 15),
-          ),
-        ),
-        // 电脑：窗口全屏时有小窗键；窗口全屏键在全屏和窗口全屏时都有（小窗里没有）
-        Obx(
-          () => Visibility(
-            visible: controller.windowFullState.value,
-            child: IconButton(
-              onPressed: () {
-                controller.enterSmallWindow();
-              },
-              icon: const Icon(
-                Icons.picture_in_picture,
-                color: Colors.white,
-                size: 24,
-              ),
-            ),
-          ),
-        ),
-        Obx(
-          () => Visibility(
-            visible: !controller.smallWindowState.value,
-            child: WindowFullButton(controller: controller),
-          ),
-        ),
-      ],
-      last: Obx(() {
-        // 窗口全屏时最右边是全屏键
-        if (controller.windowFullState.value) {
-          return IconButton(
-            onPressed: () {
-              controller.enterFullScreen();
-            },
-            icon: const Icon(
-              Remix.fullscreen_line,
-              color: Colors.white,
-            ),
-          );
-        }
-        return IconButton(
-          onPressed: () {
-            if (controller.smallWindowState.value) {
-              controller.exitSmallWindow();
-            } else {
-              controller.exitFull();
-            }
-          },
-          icon: const Icon(
-            Remix.fullscreen_exit_fill,
-            color: Colors.white,
-          ),
-        );
-      }),
-    ),
+    child: _fullBottomRow(controller, volumeButtonkey),
   );
 }
 
-/// 不全屏时的底栏。竖屏时不显示清晰度和线路
-Widget buildBottomBar(
+/// 全屏和电脑小窗的底栏里的按键
+Widget _fullBottomRow(
   LiveRoomController controller,
-  bool isPortrait,
   GlobalKey volumeButtonkey,
 ) {
-  return Container(
-    decoration: const BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Colors.transparent,
-          Colors.black87,
-        ],
+  return buildBarRow(
+    start: [
+      LivePauseButton(controller: controller),
+      IconButton(
+        onPressed: () {
+          controller.refreshRoom();
+        },
+        icon: const Icon(
+          Remix.refresh_line,
+          color: Colors.white,
+        ),
       ),
-    ),
-    child: buildBarRow(
-      start: [
-        LivePauseButton(controller: controller),
-        IconButton(
-          onPressed: () {
-            controller.refreshRoom();
-          },
-          icon: const Icon(
-            Remix.refresh_line,
-            color: Colors.white,
-          ),
-        ),
-        VoiceViewButton(controller: controller),
-        Offstage(
-          offstage: controller.showDanmakuState.value,
-          child: IconButton(
-            onPressed: () => controller.showDanmakuState.value =
-                !controller.showDanmakuState.value,
-            icon: const ImageIcon(
-              AssetImage('assets/icons/icon_danmaku_open.png'),
-              size: 24,
-              color: Colors.white,
-            ),
-          ),
-        ),
-        Offstage(
-          offstage: !controller.showDanmakuState.value,
-          child: IconButton(
-            onPressed: () => controller.showDanmakuState.value =
-                !controller.showDanmakuState.value,
-            icon: const ImageIcon(
-              AssetImage('assets/icons/icon_danmaku_close.png'),
-              size: 24,
-              color: Colors.white,
-            ),
-          ),
-        ),
-        IconButton(
-          onPressed: () {
-            controller.showDanmuSettingsSheet();
-          },
+      VoiceViewButton(controller: controller),
+      Offstage(
+        offstage: controller.showDanmakuState.value,
+        child: IconButton(
+          onPressed: () => controller.showDanmakuState.value =
+              !controller.showDanmakuState.value,
           icon: const ImageIcon(
-            AssetImage('assets/icons/icon_danmaku_setting.png'),
+            AssetImage('assets/icons/icon_danmaku_open.png'),
             size: 24,
             color: Colors.white,
           ),
         ),
-        Obx(
-          () => Padding(
-            padding: const EdgeInsets.only(left: 8.0),
-            child: Text(
-              controller.playbackRate.value > 1.0
-                  ? "${controller.liveDuration.value}  ${controller.playbackRate.value.toStringAsFixed(2)}x"
-                  : controller.liveDuration.value,
-              style: const TextStyle(fontSize: 14, color: Colors.white),
-            ),
+      ),
+      Offstage(
+        offstage: !controller.showDanmakuState.value,
+        child: IconButton(
+          onPressed: () => controller.showDanmakuState.value =
+              !controller.showDanmakuState.value,
+          icon: const ImageIcon(
+            AssetImage('assets/icons/icon_danmaku_close.png'),
+            size: 24,
+            color: Colors.white,
           ),
         ),
-        buildAssRecordIndicator(controller),
-      ],
-      end: [
-        buildVolumeButton(controller, volumeButtonkey),
-        Offstage(
-          offstage: isPortrait,
-          child: TextButton(
-            onPressed: () {
-              controller.showQualitySheet();
-            },
-            child: Obx(
-              () => Text(
-                controller.qualityLabel,
-                style: const TextStyle(color: Colors.white, fontSize: 15),
-              ),
-            ),
+      ),
+      IconButton(
+        onPressed: () {
+          showDanmakuSettings(controller);
+        },
+        icon: const ImageIcon(
+          AssetImage('assets/icons/icon_danmaku_setting.png'),
+          size: 24,
+          color: Colors.white,
+        ),
+      ),
+      Obx(
+        () => Padding(
+          padding: const EdgeInsets.only(left: 8.0),
+          child: Text(
+            controller.playbackRate.value > 1.0
+                ? "${controller.liveDuration.value}  ${controller.playbackRate.value.toStringAsFixed(2)}x"
+                : controller.liveDuration.value,
+            style: const TextStyle(fontSize: 14, color: Colors.white),
           ),
         ),
-        Offstage(
-          offstage: isPortrait,
-          child: TextButton(
-            onPressed: () {
-              controller.showPlayUrlsSheet();
-            },
-            child: Text(
-              controller.currentLineInfo.value,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-            ),
+      ),
+      buildAssRecordIndicator(controller),
+    ],
+    end: [
+      buildVolumeButton(controller, volumeButtonkey),
+      TextButton(
+        onPressed: () {
+          showQualitesInfo(controller);
+        },
+        child: Obx(
+          () => Text(
+            controller.qualityLabel,
+            style: const TextStyle(color: Colors.white, fontSize: 15),
           ),
         ),
-        Visibility(
-          visible: !Platform.isAndroid && !Platform.isIOS,
+      ),
+      TextButton(
+        onPressed: () {
+          showLinesInfo(controller);
+        },
+        child: Text(
+          controller.currentLineInfo.value,
+          style: const TextStyle(color: Colors.white, fontSize: 15),
+        ),
+      ),
+      // 电脑：窗口全屏时有小窗键；窗口全屏键在全屏和窗口全屏时都有（小窗里没有）
+      Obx(
+        () => Visibility(
+          visible: controller.windowFullState.value,
           child: IconButton(
             onPressed: () {
               controller.enterSmallWindow();
@@ -846,43 +867,216 @@ Widget buildBottomBar(
             ),
           ),
         ),
-        // 电脑：窗口全屏（小窗键右边、全屏键左边）
-        WindowFullButton(controller: controller),
-        // iOS 投屏时切换电视聊天栏
-        const ExternalDisplayButton(),
-        // 小窗（iOS 画中画、安卓系统小窗）：不用先进全屏，设置里可关闭。
-        // 听直播时不开小窗（[LiveRoomController.enablePIP]），这时不显示
-        Obx(() {
-          // 先读这两个值：别的平台上 && 短路读不到，Obx 里没有可监听的值会出错
-          var shown = AppSettingsController.instance.bottomBarPip.value;
-          var listening = controller.listen.active.value;
-          return Visibility(
-            visible:
-                shown && !listening && (Platform.isIOS || Platform.isAndroid),
-            child: IconButton(
-              tooltip: "小窗播放".t,
-              onPressed: () {
-                controller.enablePIP();
-              },
-              icon: Icon(
-                Platform.isIOS
-                    ? Icons.picture_in_picture_alt
-                    : Icons.picture_in_picture,
-                color: Colors.white,
-                size: 24,
-              ),
-            ),
-          );
-        }),
-      ],
-      last: IconButton(
+      ),
+      Obx(
+        () => Visibility(
+          visible: !controller.smallWindowState.value,
+          child: WindowFullButton(controller: controller),
+        ),
+      ),
+    ],
+    last: Obx(() {
+      // 窗口全屏时最右边是全屏键
+      if (controller.windowFullState.value) {
+        return IconButton(
+          onPressed: () {
+            controller.enterFullScreen();
+          },
+          icon: const Icon(
+            Remix.fullscreen_line,
+            color: Colors.white,
+          ),
+        );
+      }
+      return IconButton(
         onPressed: () {
-          controller.enterFullScreen();
+          if (controller.smallWindowState.value) {
+            controller.exitSmallWindow();
+          } else {
+            controller.exitFull();
+          }
         },
         icon: const Icon(
-          Remix.fullscreen_line,
+          Remix.fullscreen_exit_fill,
           color: Colors.white,
         ),
+      );
+    }),
+  );
+}
+
+/// 不全屏时的底栏。竖屏时不显示清晰度和线路
+Widget buildBottomBar(
+  LiveRoomController controller,
+  bool isPortrait,
+  GlobalKey volumeButtonkey, {
+  bool shown = true,
+}) {
+  if (GlassStyle.enabled) {
+    return PlayerGlassBar(
+      shown: shown,
+      safe: EdgeInsets.zero,
+      child: _bottomRow(controller, isPortrait, volumeButtonkey),
+    );
+  }
+  return Container(
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.transparent,
+          Colors.black87,
+        ],
+      ),
+    ),
+    child: _bottomRow(controller, isPortrait, volumeButtonkey),
+  );
+}
+
+/// 不全屏时的底栏里的按键
+Widget _bottomRow(
+  LiveRoomController controller,
+  bool isPortrait,
+  GlobalKey volumeButtonkey,
+) {
+  return buildBarRow(
+    start: [
+      LivePauseButton(controller: controller),
+      IconButton(
+        onPressed: () {
+          controller.refreshRoom();
+        },
+        icon: const Icon(
+          Remix.refresh_line,
+          color: Colors.white,
+        ),
+      ),
+      VoiceViewButton(controller: controller),
+      Offstage(
+        offstage: controller.showDanmakuState.value,
+        child: IconButton(
+          onPressed: () => controller.showDanmakuState.value =
+              !controller.showDanmakuState.value,
+          icon: const ImageIcon(
+            AssetImage('assets/icons/icon_danmaku_open.png'),
+            size: 24,
+            color: Colors.white,
+          ),
+        ),
+      ),
+      Offstage(
+        offstage: !controller.showDanmakuState.value,
+        child: IconButton(
+          onPressed: () => controller.showDanmakuState.value =
+              !controller.showDanmakuState.value,
+          icon: const ImageIcon(
+            AssetImage('assets/icons/icon_danmaku_close.png'),
+            size: 24,
+            color: Colors.white,
+          ),
+        ),
+      ),
+      IconButton(
+        onPressed: () {
+          controller.showDanmuSettingsSheet();
+        },
+        icon: const ImageIcon(
+          AssetImage('assets/icons/icon_danmaku_setting.png'),
+          size: 24,
+          color: Colors.white,
+        ),
+      ),
+      Obx(
+        () => Padding(
+          padding: const EdgeInsets.only(left: 8.0),
+          child: Text(
+            controller.playbackRate.value > 1.0
+                ? "${controller.liveDuration.value}  ${controller.playbackRate.value.toStringAsFixed(2)}x"
+                : controller.liveDuration.value,
+            style: const TextStyle(fontSize: 14, color: Colors.white),
+          ),
+        ),
+      ),
+      buildAssRecordIndicator(controller),
+    ],
+    end: [
+      buildVolumeButton(controller, volumeButtonkey),
+      Offstage(
+        offstage: isPortrait,
+        child: TextButton(
+          onPressed: () {
+            controller.showQualitySheet();
+          },
+          child: Obx(
+            () => Text(
+              controller.qualityLabel,
+              style: const TextStyle(color: Colors.white, fontSize: 15),
+            ),
+          ),
+        ),
+      ),
+      Offstage(
+        offstage: isPortrait,
+        child: TextButton(
+          onPressed: () {
+            controller.showPlayUrlsSheet();
+          },
+          child: Text(
+            controller.currentLineInfo.value,
+            style: const TextStyle(color: Colors.white, fontSize: 15),
+          ),
+        ),
+      ),
+      Visibility(
+        visible: !Platform.isAndroid && !Platform.isIOS,
+        child: IconButton(
+          onPressed: () {
+            controller.enterSmallWindow();
+          },
+          icon: const Icon(
+            Icons.picture_in_picture,
+            color: Colors.white,
+            size: 24,
+          ),
+        ),
+      ),
+      // 电脑：窗口全屏（小窗键右边、全屏键左边）
+      WindowFullButton(controller: controller),
+      // iOS 投屏时切换电视聊天栏
+      const ExternalDisplayButton(),
+      // 小窗（iOS 画中画、安卓系统小窗）：不用先进全屏，设置里可关闭。
+      // 听直播时不开小窗（[LiveRoomController.enablePIP]），这时不显示
+      Obx(() {
+        // 先读这两个值：别的平台上 && 短路读不到，Obx 里没有可监听的值会出错
+        var shown = AppSettingsController.instance.bottomBarPip.value;
+        var listening = controller.listen.active.value;
+        return Visibility(
+          visible:
+              shown && !listening && (Platform.isIOS || Platform.isAndroid),
+          child: IconButton(
+            tooltip: "小窗播放".t,
+            onPressed: () {
+              controller.enablePIP();
+            },
+            icon: Icon(
+              Platform.isIOS
+                  ? Icons.picture_in_picture_alt
+                  : Icons.picture_in_picture,
+              color: Colors.white,
+              size: 24,
+            ),
+          ),
+        );
+      }),
+    ],
+    last: IconButton(
+      onPressed: () {
+        controller.enterFullScreen();
+      },
+      icon: const Icon(
+        Remix.fullscreen_line,
+        color: Colors.white,
       ),
     ),
   );
@@ -901,7 +1095,9 @@ Widget buildVideoStats(
     return AnimatedPositioned(
       duration: const Duration(milliseconds: 200),
       left: padding.left + 8,
-      top: fullScreen && barShown ? padding.top + 48 + 4 : padding.top + 8,
+      top: fullScreen && barShown
+          ? padding.top + 48 + playerGlassInset + 4
+          : padding.top + 8,
       child: CaptureLayerBox(
         scope: controller.capture.scope,
         layer: CaptureLayer.videoStats,

@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/modules/settings/language_settings_page.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
@@ -153,6 +154,22 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
               ),
             ),
           ),
+          if (GlassStyle.supported) ...[
+            AppStyle.vGap12,
+            SettingsCard(
+              child: Obx(
+                () => SettingsSwitch(
+                  value: controller.liquidGlass.value,
+                  title: "液态玻璃".t,
+                  subtitle: "导航栏、浮动按钮和播放控制栏采用玻璃样式".t,
+                  onChanged: (e) {
+                    controller.setLiquidGlass(e);
+                    Get.forceAppUpdate();
+                  },
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -14,6 +14,7 @@ import 'package:simple_live_app/app/capture/capture_storage.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/i18n/i18n.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 
 /// 直播间用的截图和录屏：存、复制走各平台的做法，提示用 toast，问的时候弹窗
 CaptureController createCaptureController(CaptureHost host) {
@@ -248,6 +249,8 @@ class FullscreenCaptureButtons extends StatelessWidget {
       var show = shown || always;
       var small = !shown;
       var size = small ? 32.0 : 40.0;
+      // 开着液态玻璃、控制栏显示着：和锁形键一样是圆的玻璃键
+      var glass = GlassStyle.enabled && shown;
       return AnimatedPositioned(
         duration: const Duration(milliseconds: 200),
         top: 0,
@@ -264,6 +267,7 @@ class FullscreenCaptureButtons extends StatelessWidget {
                 children: [
                   _square(
                     size: size,
+                    glass: glass,
                     tooltip: "截图".t,
                     onTap: controller.screenshot,
                     child: Icon(Icons.camera_alt_outlined,
@@ -277,6 +281,7 @@ class FullscreenCaptureButtons extends StatelessWidget {
                       var recording = controller.recording.value;
                       return _square(
                         size: size,
+                        glass: glass,
                         tooltip: recording ? "停止录屏".t : "录屏".t,
                         onTap: controller.busy.value
                             ? null
@@ -316,7 +321,25 @@ class FullscreenCaptureButtons extends StatelessWidget {
     required String tooltip,
     required VoidCallback? onTap,
     required Widget child,
+    bool glass = false,
   }) {
+    if (glass) {
+      return Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: GlassSurface(
+            kind: GlassKind.clear,
+            radius: size / 2,
+            child: SizedBox.square(
+              dimension: size,
+              child: Center(child: child),
+            ),
+          ),
+        ),
+      );
+    }
     return Tooltip(
       message: tooltip,
       child: InkWell(

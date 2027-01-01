@@ -8,6 +8,7 @@ import 'package:simple_live_app/modules/replay/replay_controller.dart';
 import 'package:simple_live_app/modules/replay/replay_format.dart';
 import 'package:simple_live_app/modules/replay/replay_user_card.dart';
 import 'package:simple_live_app/widgets/compact_buttons.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/emote_text.dart';
 import 'package:simple_live_app/widgets/keep_typing.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -130,32 +131,34 @@ class _ReplayDanmakuPanelState extends State<ReplayDanmakuPanel> {
                   Positioned(
                     top: 4,
                     right: 4,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        FloatingRoundButton(
-                          tooltip: "导出弹幕（ASS）".t,
-                          icon: Icons.file_download_outlined,
-                          onPressed: () => showReplayExportDialog(controller),
-                        ),
-                        FloatingRoundButton(
-                          tooltip:
-                              atBottom ? "最新在下，点击切换为最新在上".t : "最新在上，点击切换为最新在下".t,
-                          icon: atBottom
-                              ? Icons.arrow_downward
-                              : Icons.arrow_upward,
-                          onPressed: () {
-                            AppSettingsController.instance
-                                .setChatNewestAtBottom(!atBottom);
-                            _toLatest();
-                          },
-                        ),
-                        FloatingRoundButton(
-                          tooltip: "搜索弹幕".t,
-                          icon: Icons.search,
-                          onPressed: () => _openSearch(portrait),
-                        ),
-                      ],
+                    child: GlassGroup(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FloatingRoundButton(
+                            tooltip: "导出弹幕（ASS）".t,
+                            icon: Icons.file_download_outlined,
+                            onPressed: () => showReplayExportDialog(controller),
+                          ),
+                          FloatingRoundButton(
+                            tooltip:
+                                atBottom ? "最新在下，点击切换为最新在上".t : "最新在上，点击切换为最新在下".t,
+                            icon: atBottom
+                                ? Icons.arrow_downward
+                                : Icons.arrow_upward,
+                            onPressed: () {
+                              AppSettingsController.instance
+                                  .setChatNewestAtBottom(!atBottom);
+                              _toLatest();
+                            },
+                          ),
+                          FloatingRoundButton(
+                            tooltip: "搜索弹幕".t,
+                            icon: Icons.search,
+                            onPressed: () => _openSearch(portrait),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 if (_frozen != null && !searching)

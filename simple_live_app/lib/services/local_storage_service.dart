@@ -119,6 +119,9 @@ class LocalStorageService extends GetxService {
   /// 竖屏时主播信息和标签栏半透明、浮在聊天列表上（1.28.5，默认开）
   static const String kChatHeaderTranslucent = "ChatHeaderTranslucent";
 
+  /// iOS 26 及以上：首页底栏用液态玻璃（1.29.2，默认关）
+  static const String kLiquidGlass = "LiquidGlass";
+
   /// 硬件解码
   static const String kHardwareDecode = "HardwareDecode";
 

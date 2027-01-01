@@ -419,10 +419,13 @@ class ReplayListView extends StatelessWidget {
       children: [
           for (var MapEntry(key: value, value: label)
               in controller.sourceNames.entries) ...[
-            ChoiceChip(
-              label: Text(label),
+            FloatingChip(
               selected: controller.source.value == value,
-              onSelected: (_) => controller.changeSource(value),
+              child: ChoiceChip(
+                label: Text(label),
+                selected: controller.source.value == value,
+                onSelected: (_) => controller.changeSource(value),
+              ),
             ),
             AppStyle.hGap8,
           ],

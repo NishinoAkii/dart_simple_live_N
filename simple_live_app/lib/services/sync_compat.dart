@@ -121,6 +121,8 @@ class SyncCompat {
     LocalStorageService.kFullscreenClock,
     LocalStorageService.kBottomBarPip,
     LocalStorageService.kChatHeaderTranslucent,
+    // 液态玻璃（1.29.2）：不支持的设备收到也不生效
+    LocalStorageService.kLiquidGlass,
     LocalStorageService.kEmoteSizeSeparate,
     LocalStorageService.kEmoteScale,
     // 播放器视频信息浮层

@@ -506,15 +506,24 @@ class YouTubeSite
       }
     }
     var live = info != null && info.isLive;
+    // 预告的直播开播前就有聊天（等候室），与网页端一样照常连接
+    var upcoming = info != null && info.isUpcoming;
     var userName = channel.title.isNotEmpty
         ? channel.title
         : (info?.author ?? channelId);
     String? notice;
-    if (info != null && info.isUpcoming && info.startTime != null) {
+    if (upcoming && info.startTime != null) {
+      // 按本机时区显示，并注明时区
       var t = info.startTime!.toLocal();
       String two(int v) => v.toString().padLeft(2, '0');
-      notice =
-          "直播预定于 {year}-{two}-{two2} {two3}:{two4} 开始".tf({"year": t.year, "two": two(t.month), "two2": two(t.day), "two3": two(t.hour), "two4": two(t.minute)});
+      notice = "直播预定于 {year}-{two}-{two2} {two3}:{two4}（{zone}）开始".tf({
+        "year": t.year,
+        "two": two(t.month),
+        "two2": two(t.day),
+        "two3": two(t.hour),
+        "two4": two(t.minute),
+        "zone": _utcOffsetLabel(t.timeZoneOffset),
+      });
     }
     var title = live ? info.title : "";
     return LiveRoomDetail(
@@ -541,7 +550,7 @@ class YouTubeSite
       notice: notice ?? "",
       data: live ? videoId : null,
       danmakuData: YouTubeDanmakuArgs(
-        videoId: live ? videoId! : "",
+        videoId: live || upcoming ? videoId! : "",
         channelId: channelId,
       ),
       showTime: live && info.startTime != null
@@ -950,4 +959,17 @@ class YouTubeRelayServed {
     this.servedQuality,
     this.servedNote,
   });
+}
+
+/// 时区写成 UTC+9、UTC+5:30、UTC-5；零时区为 UTC
+String _utcOffsetLabel(Duration offset) {
+  var minutes = offset.inMinutes;
+  if (minutes == 0) {
+    return "UTC";
+  }
+  var sign = minutes < 0 ? "-" : "+";
+  minutes = minutes.abs();
+  var rest = minutes % 60;
+  var tail = rest == 0 ? "" : ":${rest.toString().padLeft(2, '0')}";
+  return "UTC$sign${minutes ~/ 60}$tail";
 }

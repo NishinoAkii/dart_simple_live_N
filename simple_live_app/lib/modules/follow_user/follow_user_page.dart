@@ -212,23 +212,29 @@ class FollowUserPage extends GetView<FollowUserController> {
                   children: [
                     // 有特别关注时最前面多一个“特别关注”，和下面的标签一起筛
                     if (controller.showSpecialChip) ...[
-                      FilterChip(
-                        avatar: const FollowSpecialMark(),
-                        label: Text("特别关注".t),
-                        showCheckmark: false,
+                      FloatingChip(
                         selected: controller.view.specialOnly.value,
-                        onSelected: controller.setSpecialOnly,
+                        child: FilterChip(
+                          avatar: const FollowSpecialMark(),
+                          label: Text("特别关注".t),
+                          showCheckmark: false,
+                          selected: controller.view.specialOnly.value,
+                          onSelected: controller.setSpecialOnly,
+                        ),
                       ),
                       AppStyle.hGap8,
                     ],
                     for (var (i, option) in controller.tagList.indexed) ...[
                       if (i > 0) AppStyle.hGap8,
-                      ChoiceChip(
-                        label: Text(followTagLabel(option.tag)),
-                        showCheckmark: false,
-                        // 按 id 比：刚打开时“全部”是另一个对象，按对象比显示不出选中
+                      FloatingChip(
                         selected: controller.filterMode.value.id == option.id,
-                        onSelected: (_) => controller.setFilterMode(option),
+                        child: ChoiceChip(
+                          label: Text(followTagLabel(option.tag)),
+                          showCheckmark: false,
+                          // 按 id 比：刚打开时“全部”是另一个对象，按对象比显示不出选中
+                          selected: controller.filterMode.value.id == option.id,
+                          onSelected: (_) => controller.setFilterMode(option),
+                        ),
                       ),
                     ],
                   ],

@@ -23,11 +23,14 @@ import 'package:simple_live_app/app/player_mute.dart';
 import 'package:simple_live_app/app/quick_mute.dart';
 import 'package:simple_live_app/app/volume_boost.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/modules/live_room/player/player_controls.dart'
+    show PlayerGlass, PlayerGlassBar, playerGlassInset;
 import 'package:simple_live_app/modules/replay/replay_controller.dart';
 import 'package:simple_live_app/modules/replay/replay_format.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/external_display_button.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/settings/settings_number.dart';
 import 'package:simple_live_app/widgets/video_stats_overlay.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -653,55 +656,60 @@ class _ReplayPlayerControlsState extends State<ReplayPlayerControls> {
               // Stack 不会自动裁剪；手机竖屏时视频下面还有内容，
               // 不裁剪的话“隐藏”的控制栏会露在视频下方、盖住标签栏
               child: ClipRect(
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: CaptureLayerBox(
-                        scope: controller.capture.scope,
-                        layer: CaptureLayer.danmaku,
-                        child: IgnorePointer(
-                          child: _ReplayDanmakuLayer(controller: controller),
-                        ),
-                      ),
-                    ),
-                    Obx(() => _buildStats(padding, fullscreen, _shown)),
-                    Positioned.fill(child: _buildGestureLayer()),
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: Center(child: _buildIndicator()),
-                      ),
-                    ),
-                    Obx(
-                      () => controller.errorMsg.value.isEmpty
-                          ? const SizedBox.shrink()
-                          : Positioned.fill(child: _buildError()),
-                    ),
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: ValueListenableBuilder<String>(
-                          valueListenable: _tip,
-                          builder: (_, tip, __) => Offstage(
-                            offstage: tip.isEmpty,
-                            child: Center(child: _buildTip(tip)),
+                // 顶部栏、底部栏、锁定键互不重叠，玻璃放一组
+                child: GlassGroup(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: CaptureLayerBox(
+                          scope: controller.capture.scope,
+                          layer: CaptureLayer.danmaku,
+                          child: IgnorePointer(
+                            child: _ReplayDanmakuLayer(controller: controller),
                           ),
                         ),
                       ),
-                    ),
-                    if (fullscreen) Obx(() => _buildTopBar(padding, _shown)),
-                    Obx(() => _buildBottomBar(padding, fullscreen, _shown)),
-                    if (fullscreen) ...[
-                      Obx(() => _buildLockButton(padding, _shown, left: true)),
-                      Obx(() => _buildLockButton(padding, _shown, left: false)),
-                      // 右边锁形键上下：截图、录屏（设置里可以让它们一直显示）
-                      Obx(
-                        () => FullscreenCaptureButtons(
-                          controller: controller.capture,
-                          shown: _shown,
-                          right: padding.right + 12,
+                      Obx(() => _buildStats(padding, fullscreen, _shown)),
+                      Positioned.fill(child: _buildGestureLayer()),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Center(child: _buildIndicator()),
                         ),
                       ),
+                      Obx(
+                        () => controller.errorMsg.value.isEmpty
+                            ? const SizedBox.shrink()
+                            : Positioned.fill(child: _buildError()),
+                      ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: ValueListenableBuilder<String>(
+                            valueListenable: _tip,
+                            builder: (_, tip, __) => Offstage(
+                              offstage: tip.isEmpty,
+                              child: Center(child: _buildTip(tip)),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (fullscreen) Obx(() => _buildTopBar(padding, _shown)),
+                      Obx(() => _buildBottomBar(padding, fullscreen, _shown)),
+                      if (fullscreen) ...[
+                        Obx(() =>
+                            _buildLockButton(padding, _shown, left: true)),
+                        Obx(() =>
+                            _buildLockButton(padding, _shown, left: false)),
+                        // 右边锁形键上下：截图、录屏（设置里可以让它们一直显示）
+                        Obx(
+                          () => FullscreenCaptureButtons(
+                            controller: controller.capture,
+                            shown: _shown,
+                            right: padding.right + 12,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -770,23 +778,61 @@ class _ReplayPlayerControlsState extends State<ReplayPlayerControls> {
       right: left ? null : offset,
       child: IgnorePointer(
         ignoring: !visible,
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: _barDuration,
-          child: Center(
-            child: ExcludeFocus(
-              child: Tooltip(
-                message: _locked ? "解锁".t : "锁定（防止误触退出）".t,
-                child: InkWell(
-                  onTap: _toggleLock,
-                  borderRadius: AppStyle.radius8,
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.black45,
-                      borderRadius: AppStyle.radius8,
+        child: GlassStyle.enabled
+            ? _buildGlassLock(visible)
+            : AnimatedOpacity(
+                opacity: visible ? 1 : 0,
+                duration: _barDuration,
+                child: Center(
+                  child: ExcludeFocus(
+                    child: Tooltip(
+                      message: _locked ? "解锁".t : "锁定（防止误触退出）".t,
+                      child: InkWell(
+                        onTap: _toggleLock,
+                        borderRadius: AppStyle.radius8,
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: Colors.black45,
+                            borderRadius: AppStyle.radius8,
+                          ),
+                          child: Icon(
+                            _locked
+                                ? Icons.lock_outline_rounded
+                                : Icons.lock_open_outlined,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
                     ),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+
+  /// 玻璃的锁形按钮：只有图标淡入淡出，玻璃不放在变透明的组件里
+  Widget _buildGlassLock(bool visible) {
+    return ExcludeSemantics(
+      excluding: !visible,
+      child: Center(
+        child: ExcludeFocus(
+          child: Tooltip(
+            message: _locked ? "解锁".t : "锁定（防止误触退出）".t,
+            child: InkWell(
+              onTap: _toggleLock,
+              customBorder: const CircleBorder(),
+              child: PlayerGlass(
+                shown: visible,
+                radius: 20,
+                child: SizedBox.square(
+                  dimension: 40,
+                  child: AnimatedOpacity(
+                    opacity: visible ? 1 : 0,
+                    duration: _barDuration,
                     child: Icon(
                       _locked
                           ? Icons.lock_outline_rounded
@@ -889,7 +935,9 @@ class _ReplayPlayerControlsState extends State<ReplayPlayerControls> {
     return AnimatedPositioned(
       duration: _barDuration,
       left: padding.left + 8,
-      top: fullscreen && shown ? padding.top + 48 + 4 : padding.top + 8,
+      top: fullscreen && shown
+          ? padding.top + 48 + playerGlassInset + 4
+          : padding.top + 8,
       child: CaptureLayerBox(
         scope: controller.capture.scope,
         layer: CaptureLayer.videoStats,
@@ -934,56 +982,67 @@ class _ReplayPlayerControlsState extends State<ReplayPlayerControls> {
       child: _barWrapper(
         shown: shown,
         hiddenOffset: const Offset(0, -1),
-        child: Container(
-          height: 48 + padding.top,
-          padding: EdgeInsets.only(
-            left: padding.left + 12,
-            right: padding.right + 12,
-            top: padding.top,
-          ),
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.bottomCenter,
-              end: Alignment.topCenter,
-              colors: [
-                Colors.transparent,
-                Colors.black87,
-              ],
-            ),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: () => exitFullscreen(context),
-                icon: const Icon(
-                  Icons.arrow_back,
-                  color: Colors.white,
-                  size: 24,
+        child: GlassStyle.enabled
+            ? PlayerGlassBar(
+                shown: shown,
+                safe: padding.copyWith(bottom: 0),
+                side: 4,
+                child: SizedBox(height: 48, child: _topBarRow()),
+              )
+            : Container(
+                height: 48 + padding.top,
+                padding: EdgeInsets.only(
+                  left: padding.left + 12,
+                  right: padding.right + 12,
+                  top: padding.top,
                 ),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black87,
+                    ],
+                  ),
+                ),
+                child: _topBarRow(),
               ),
-              // 返回键右边：显示、隐藏视频信息
-              VideoStatsToggleButton(
-                controller: controller.capture,
-                color: Colors.white,
-              ),
-              AppStyle.hGap4,
-              Expanded(
-                child: Obx(() {
-                  var detail = controller.detail.value;
-                  return Text(
-                    detail == null
-                        ? ""
-                        : "${ReplayFormat.cleanTitle(detail.title)} - ${detail.userName}",
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 16),
-                  );
-                }),
-              ),
-            ],
+      ),
+    );
+  }
+
+  Widget _topBarRow() {
+    return Row(
+      children: [
+        IconButton(
+          onPressed: () => exitFullscreen(context),
+          icon: const Icon(
+            Icons.arrow_back,
+            color: Colors.white,
+            size: 24,
           ),
         ),
-      ),
+        // 返回键右边：显示、隐藏视频信息
+        VideoStatsToggleButton(
+          controller: controller.capture,
+          color: Colors.white,
+        ),
+        AppStyle.hGap4,
+        Expanded(
+          child: Obx(() {
+            var detail = controller.detail.value;
+            return Text(
+              detail == null
+                  ? ""
+                  : "${ReplayFormat.cleanTitle(detail.title)} - ${detail.userName}",
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+            );
+          }),
+        ),
+      ],
     );
   }
 
@@ -1000,72 +1059,85 @@ class _ReplayPlayerControlsState extends State<ReplayPlayerControls> {
       child: _barWrapper(
         shown: shown,
         hiddenOffset: const Offset(0, 1),
-        child: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.transparent,
-                Colors.black87,
-              ],
-            ),
-          ),
-          padding: EdgeInsets.only(
-            left: padding.left + side,
-            right: padding.right + side,
-            bottom: padding.bottom,
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              var progress = _ReplayProgress(
-                player: player,
-                onSeekStart: _onSeekStart,
-                onSeekEnd: _onSeekEnd,
-              );
-              if (constraints.maxWidth >= singleRowWidth) {
-                return Row(
-                  children: [
-                    ..._leftButtons(),
-                    Expanded(
-                      child: Padding(
-                        padding: AppStyle.edgeInsetsL8,
-                        child: progress,
-                      ),
-                    ),
-                    ..._rightButtons(fullscreen, compact: false),
-                  ],
-                );
-              }
-              var overflow = constraints.maxWidth < _overflowWidth;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: AppStyle.edgeInsetsH12,
-                    child: progress,
-                  ),
-                  Row(
-                    children: [
-                      ..._leftButtons(compact: true, overflow: overflow),
-                      Expanded(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: _rightButtons(
-                            fullscreen,
-                            compact: true,
-                            overflow: overflow,
-                          ),
-                        ),
-                      ),
+        child: GlassStyle.enabled
+            ? PlayerGlassBar(
+                shown: shown,
+                safe: padding.copyWith(top: 0),
+                side: fullscreen ? 4 : 0,
+                // 窄的时候是两行，圆角小一点
+                radius: 20,
+                child: _bottomBarContent(fullscreen, singleRowWidth),
+              )
+            : Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black87,
                     ],
                   ),
-                ],
-              );
-            },
-          ),
-        ),
+                ),
+                padding: EdgeInsets.only(
+                  left: padding.left + side,
+                  right: padding.right + side,
+                  bottom: padding.bottom,
+                ),
+                child: _bottomBarContent(fullscreen, singleRowWidth),
+              ),
       ),
+    );
+  }
+
+  Widget _bottomBarContent(bool fullscreen, double singleRowWidth) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        var progress = _ReplayProgress(
+          player: player,
+          onSeekStart: _onSeekStart,
+          onSeekEnd: _onSeekEnd,
+        );
+        if (constraints.maxWidth >= singleRowWidth) {
+          return Row(
+            children: [
+              ..._leftButtons(),
+              Expanded(
+                child: Padding(
+                  padding: AppStyle.edgeInsetsL8,
+                  child: progress,
+                ),
+              ),
+              ..._rightButtons(fullscreen, compact: false),
+            ],
+          );
+        }
+        var overflow = constraints.maxWidth < _overflowWidth;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: AppStyle.edgeInsetsH12,
+              child: progress,
+            ),
+            Row(
+              children: [
+                ..._leftButtons(compact: true, overflow: overflow),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: _rightButtons(
+                      fullscreen,
+                      compact: true,
+                      overflow: overflow,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 

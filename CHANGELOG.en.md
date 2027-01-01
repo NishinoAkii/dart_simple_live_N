@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.29.2 (12915)
+
+### New
+
+- On iOS 26 and later, a "Liquid Glass" switch in Appearance settings (off by default) turns navigation bars, floating buttons, and player controls into glass (#6).
+
+### Improved
+
+- YouTube: chat is available in the waiting room before a scheduled stream starts.
+- YouTube: the scheduled start time now shows its time zone.
+
+### Fixed
+
+- Fixed occasional black flashes in the live picture on Windows (#9).
+- Fixed unreadable filter chip labels on the Following page and replay lists in the light theme.
+
+Happy New Year!
+
 ## 1.29.1 (12905)
 
 ### Fixed

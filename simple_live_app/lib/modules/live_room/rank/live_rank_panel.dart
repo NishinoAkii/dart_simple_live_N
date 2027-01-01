@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_gift_list.dart';
 import 'package:simple_live_app/modules/live_room/rank/live_rank_state.dart';
 import 'package:simple_live_app/widgets/floating_header.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/live_badges.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -427,12 +428,8 @@ class RankSquareButton extends StatelessWidget {
               widthFactor: 1,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Material(
-                  color: on
-                      ? FloatingStyle.selected(context)
-                      : FloatingStyle.background(context),
-                  elevation: 1,
-                  borderRadius: BorderRadius.circular(8),
+                child: _RankButtonSurface(
+                  on: on,
                   child: square
                       ? SizedBox(
                           width: 32,
@@ -745,6 +742,35 @@ class RankRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// [RankSquareButton] 的底：平时是半透明的卡片色，开着液态玻璃时是一块玻璃
+class _RankButtonSurface extends StatelessWidget {
+  final bool on;
+  final Widget child;
+  const _RankButtonSurface({required this.on, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (GlassStyle.enabled) {
+      return GlassSurface(
+        radius: 8,
+        tint: on
+            ? Theme.of(context).colorScheme.secondaryContainer.withAlpha(200)
+            : null,
+        // 文字样式从 Material 来，和没有玻璃时一样
+        child: Material(type: MaterialType.transparency, child: child),
+      );
+    }
+    return Material(
+      color: on
+          ? FloatingStyle.selected(context)
+          : FloatingStyle.background(context),
+      elevation: 1,
+      borderRadius: BorderRadius.circular(8),
+      child: child,
     );
   }
 }

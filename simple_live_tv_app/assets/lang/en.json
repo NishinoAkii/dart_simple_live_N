@@ -923,7 +923,7 @@
  "这个谷歌账号还没有 YouTube 频道": "This Google account has no YouTube channel yet",
  "YouTube 频道不存在：{channelId}": "YouTube channel doesn't exist: {channelId}",
  "认不出这个 YouTube 频道：{roomId}": "Unrecognized YouTube channel: {roomId}",
- "直播预定于 {year}-{two}-{two2} {two3}:{two4} 开始": "Live stream scheduled to start at {year}-{two}-{two2} {two3}:{two4}",
+ "直播预定于 {year}-{two}-{two2} {two3}:{two4}（{zone}）开始": "Live stream scheduled to start at {year}-{two}-{two2} {two3}:{two4} ({zone})",
  "主播现在没在直播": "The streamer isn't live right now",
  "拿不到 YouTube 直播地址（{reason}）。YouTube 始终按游客播放，不受「播放时使用登录账号」影响": "Can't get the YouTube stream URL ({reason}). YouTube always plays as a guest, regardless of \"Use logged-in account for playback\".",
  "拿不到 YouTube 直播地址（{reason}）": "Can't get the YouTube live stream URL ({reason})",

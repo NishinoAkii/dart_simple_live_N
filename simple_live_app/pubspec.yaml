@@ -1,5 +1,5 @@
 name: simple_live_app
-version: 1.29.1+12905
+version: 1.29.2+12915
 publish_to: none
 description: "Simple Live APP"
 environment:
@@ -34,6 +34,9 @@ dependencies:
   extended_image: ^10.0.1 #拓展Image,支持缓存
   flutter_smart_dialog: ^4.9.8+9 #各种弹窗 Toast/Dialog/Popup
   sticky_headers: ^0.3.0+2 #吸顶
+  # 液态玻璃底栏，只在 lib/widgets/glass_surface.dart 里用。锁定精确版本：这个包更新很勤，升级可能改变外观。
+  # 1.11.0 起带一个很小的 iOS 原生插件（读取屏幕上被系统占用的区域）
+  liquid_glass_widgets: 1.35.0
   canvas_danmaku: ^0.2.7
   # ns_danmaku: #弹幕
   #   git:

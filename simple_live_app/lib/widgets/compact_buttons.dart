@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/app/app_style.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 
 /// 浮在列表上的圆形按钮（导出、排序、搜索、刷新）：半透明，列表从下面滚过。
 /// 看起来 36 像素，点击范围 44 像素
@@ -27,20 +28,33 @@ class FloatingRoundButton extends StatelessWidget {
           width: 44,
           height: 44,
           child: Center(
-            child: Material(
-              color: Theme.of(context).cardColor.withAlpha(205),
-              shape: const CircleBorder(),
-              elevation: 1,
-              child: SizedBox(
-                width: 36,
-                height: 36,
-                child: Icon(
-                  icon,
-                  size: 20,
-                  color: onPressed == null ? Theme.of(context).disabledColor : null,
-                ),
-              ),
-            ),
+            child: GlassStyle.enabled
+                ? GlassSurface(
+                    radius: 18,
+                    child: SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(
+                        icon,
+                        size: 20,
+                        color: onPressed == null ? Theme.of(context).disabledColor : null,
+                      ),
+                    ),
+                  )
+                : Material(
+                    color: Theme.of(context).cardColor.withAlpha(205),
+                    shape: const CircleBorder(),
+                    elevation: 1,
+                    child: SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(
+                        icon,
+                        size: 20,
+                        color: onPressed == null ? Theme.of(context).disabledColor : null,
+                      ),
+                    ),
+                  ),
           ),
         ),
       ),
@@ -71,28 +85,54 @@ class FloatingPill extends StatelessWidget {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-        child: Material(
-          color: selected
-              ? scheme.secondaryContainer.withAlpha(235)
-              : Theme.of(context).cardColor.withAlpha(205),
-          elevation: 1,
-          borderRadius: BorderRadius.circular(16),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 32, maxWidth: 220),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: selected ? scheme.onSecondaryContainer : null,
+        child: GlassStyle.enabled
+            ? GlassSurface(
+                radius: 16,
+                tint: selected
+                    ? scheme.secondaryContainer.withAlpha(200)
+                    : null,
+                // 文字样式从 Material 来，和没有玻璃时一样
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 32, maxWidth: 220),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: selected ? scheme.onSecondaryContainer : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : Material(
+                color: selected
+                    ? scheme.secondaryContainer.withAlpha(235)
+                    : Theme.of(context).cardColor.withAlpha(205),
+                elevation: 1,
+                borderRadius: BorderRadius.circular(16),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 32, maxWidth: 220),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: selected ? scheme.onSecondaryContainer : null,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        ),
       ),
     );
     return tooltip == null ? pill : Tooltip(message: tooltip!, child: pill);

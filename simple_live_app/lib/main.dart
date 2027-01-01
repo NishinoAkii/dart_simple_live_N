@@ -61,6 +61,7 @@ import 'package:simple_live_app/services/sync_service.dart';
 import 'package:simple_live_app/services/webdav_sync_service.dart';
 import 'package:simple_live_app/services/youtube_account_service.dart';
 import 'package:simple_live_app/services/watch_time/watch_time_service.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/status/app_loadding_widget.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:window_manager/window_manager.dart';
@@ -304,6 +305,8 @@ Future initServices() async {
   await Get.put(ChatUsersService()).init();
   //初始化设置控制器
   Get.put(AppSettingsController());
+  // iOS：查系统版本，26 及以上才有液态玻璃
+  await GlassStyle.init();
 
   Get.put(BiliBiliAccountService());
 

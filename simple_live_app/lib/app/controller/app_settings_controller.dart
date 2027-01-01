@@ -79,6 +79,8 @@ class AppSettingsController extends GetxController
         .getValue(LocalStorageService.kBottomBarPip, true);
     chatHeaderTranslucent.value = LocalStorageService.instance
         .getValue(LocalStorageService.kChatHeaderTranslucent, true);
+    liquidGlass.value = LocalStorageService.instance
+        .getValue(LocalStorageService.kLiquidGlass, false);
     chatNewestAtBottom.value = LocalStorageService.instance
         .getValue(LocalStorageService.kChatNewestAtBottom, true);
     replayInfoCollapsed.value = LocalStorageService.instance
@@ -933,6 +935,13 @@ class AppSettingsController extends GetxController
     chatHeaderTranslucent.value = e;
     LocalStorageService.instance
         .setValue(LocalStorageService.kChatHeaderTranslucent, e);
+  }
+
+  /// 液态玻璃。能不能用看 GlassStyle，界面上不要直接读这一项
+  var liquidGlass = false.obs;
+  void setLiquidGlass(bool e) {
+    liquidGlass.value = e;
+    LocalStorageService.instance.setValue(LocalStorageService.kLiquidGlass, e);
   }
 
   var qualityLevel = 1.obs;

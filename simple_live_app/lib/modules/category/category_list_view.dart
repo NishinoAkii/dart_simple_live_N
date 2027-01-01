@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/category/category_list_controller.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/widgets/category_icon.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/shadow_card.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -18,6 +19,8 @@ class CategoryListView extends StatelessWidget {
       Get.find<CategoryListController>(tag: tag);
   @override
   Widget build(BuildContext context) {
+    // 首页的玻璃底栏浮在列表上时，底部多留出它的高度
+    var inset = GlassBarInset.of(context);
     return KeepAliveWrapper(
       child: Obx(
         () => EasyRefresh(
@@ -28,7 +31,7 @@ class CategoryListView extends StatelessWidget {
             completeDuration: const Duration(milliseconds: 400),
           ),
           child: ListView.builder(
-            padding: AppStyle.edgeInsetsA12,
+            padding: AppStyle.edgeInsetsA12.copyWith(bottom: 12 + inset),
             itemCount: controller.list.length,
             controller: controller.scrollController,
             itemBuilder: (_, i) {

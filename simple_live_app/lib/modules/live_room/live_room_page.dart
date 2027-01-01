@@ -46,6 +46,7 @@ import 'package:simple_live_app/widgets/compact_buttons.dart';
 import 'package:simple_live_app/widgets/desktop_refresh_button.dart';
 import 'package:simple_live_app/widgets/emote_text.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
+import 'package:simple_live_app/widgets/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_pip_placeholder.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
@@ -425,22 +426,31 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  /// 主播信息。[translucent] 时底色半透明（手机竖屏时浮在聊天列表上）
+  /// 主播信息。[translucent] 时底色半透明（手机竖屏时浮在聊天列表上）；
+  /// 打开了液态玻璃时不画底色和边线，底下是玻璃
   Widget buildUserProfile(BuildContext context, {bool translucent = false}) {
+    var glass = translucent && GlassStyle.enabled;
     return Container(
-      decoration: BoxDecoration(
-        color: translucent
-            ? floatingBandColor(context)
-            : Theme.of(context).cardColor,
-        border: Border(
-          top: BorderSide(
-            color: Colors.grey.withAlpha(25),
-          ),
-          bottom: BorderSide(
-            color: Colors.grey.withAlpha(25),
-          ),
-        ),
-      ),
+      decoration: glass
+          // 透明的边线仍然占位置，高度和平时一样
+          ? const BoxDecoration(
+              border: Border.symmetric(
+                horizontal: BorderSide(color: Colors.transparent),
+              ),
+            )
+          : BoxDecoration(
+              color: translucent
+                  ? floatingBandColor(context)
+                  : Theme.of(context).cardColor,
+              border: Border(
+                top: BorderSide(
+                  color: Colors.grey.withAlpha(25),
+                ),
+                bottom: BorderSide(
+                  color: Colors.grey.withAlpha(25),
+                ),
+              ),
+            ),
       padding: AppStyle.edgeInsetsA8.copyWith(
         left: 12,
         right: 12,
@@ -715,26 +725,47 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             translucent:
                 AppSettingsController.instance.chatHeaderTranslucent.value,
             collapsed: typing,
-            header: (floats) => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Visibility(
-                  visible: !typing,
-                  child: buildUserProfile(context, translucent: floats),
-                ),
-                Visibility(
-                  visible: !typing,
-                  // 点标签的水波纹画在这一层上（画在页面底下会被聊天列表盖住）
-                  child: Material(
-                    color: floats
-                        ? floatingBandColor(context)
-                        : Colors.transparent,
-                    child: buildTabBar(tabs),
+            header: (floats) {
+              // 浮着并且打开了液态玻璃：两行共用一整块玻璃。它紧贴播放器和屏幕
+              // 两边，不用圆角。收起时 floats 为 false，不会构建玻璃
+              if (floats && GlassStyle.enabled) {
+                return GlassSurface(
+                  radius: 0,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      buildUserProfile(context, translucent: true),
+                      // 点标签的水波纹画在这一层上
+                      Material(
+                        color: Colors.transparent,
+                        child: buildTabBar(tabs),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
+                );
+              }
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Visibility(
+                    visible: !typing,
+                    child: buildUserProfile(context, translucent: floats),
+                  ),
+                  Visibility(
+                    visible: !typing,
+                    // 点标签的水波纹画在这一层上（画在页面底下会被聊天列表盖住）
+                    child: Material(
+                      color: floats
+                          ? floatingBandColor(context)
+                          : Colors.transparent,
+                      child: buildTabBar(tabs),
+                    ),
+                  ),
+                ],
+              );
+            },
             body: (top, floats) => Column(
               children: [
                 buildTabJumper(tabs),
@@ -995,7 +1026,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 controller.trimSuperChats();
               }
 
-              return Row(
+              var pills = Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   FloatingPill(
@@ -1013,6 +1044,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   ),
                 ],
               );
+              // 这几个按钮互不重叠，开着液态玻璃时一起读背后的画面
+              return GlassGroup(child: pills);
             }),
           ),
         ],
