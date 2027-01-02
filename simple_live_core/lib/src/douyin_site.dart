@@ -48,22 +48,23 @@ class DouyinSite implements LiveSite, LiveRankSite {
   };
 
   Future<Map<String, dynamic>> getRequestHeaders() async {
+    var result = Map<String, dynamic>.from(headers);
     try {
       // 如果用户已设置 cookie，直接使用用户的 cookie
       if (cookie.isNotEmpty) {
-        headers["cookie"] = cookie;
-        return headers;
+        result["cookie"] = cookie;
+        return result;
       }
 
       // 使用默认的 ttwid cookie（只需要 ttwid 即可获取所有画质）
-      headers["cookie"] = kDefaultCookie;
-      return headers;
+      result["cookie"] = kDefaultCookie;
+      return result;
     } catch (e) {
       CoreLog.error(e);
-      if (!(headers["cookie"]?.toString().isNotEmpty ?? false)) {
-        headers["cookie"] = kDefaultCookie;
+      if (!(result["cookie"]?.toString().isNotEmpty ?? false)) {
+        result["cookie"] = kDefaultCookie;
       }
-      return headers;
+      return result;
     }
   }
 
@@ -251,20 +252,69 @@ class DouyinSite implements LiveSite, LiveRankSite {
     );
   }
 
+  /// 正在进行中的同房间请求，避免连续快速刷新叠加并发触发抖音风控
+  final Map<String, Future<LiveRoomDetail>> _inFlightWebRid = {};
+
+  /// 短时缓存（防止手快连点刷新在几秒内重复打接口触发 WAF）
+  final Map<String, ({LiveRoomDetail detail, DateTime time})>
+  _recentWebRidCache = {};
+  static const Duration _kRapidRefreshCooldown = Duration(milliseconds: 2500);
+
   /// 通过WebRid获取直播间信息
   /// - [webRid] 直播间RID
   /// - 返回直播间信息
   Future<LiveRoomDetail> getRoomDetailByWebRid(String webRid) async {
     // 「播放时使用登录账号」关闭时照游客读（清晰度和地址都取自这份）
     var login = PlayLogin.enabled;
+    var cacheKey = "$webRid|$login|$cookie";
+
+    var cached = _recentWebRidCache[cacheKey];
+    if (cached != null &&
+        cached.detail.status &&
+        DateTime.now().difference(cached.time) < _kRapidRefreshCooldown) {
+      return cached.detail;
+    }
+
+    var inFlight = _inFlightWebRid[cacheKey];
+    if (inFlight != null) {
+      return await inFlight;
+    }
+
+    var future = _fetchRoomDetailByWebRid(webRid, login: login);
+    _inFlightWebRid[cacheKey] = future;
+    try {
+      var detail = await future;
+      if (detail.status) {
+        _recentWebRidCache[cacheKey] = (detail: detail, time: DateTime.now());
+      }
+      return detail;
+    } catch (e) {
+      // 短时间内连续刷新触发抖音临时限流时，优先回退到 15 秒内的有效房间信息，避免直接白屏报错
+      if (cached != null &&
+          cached.detail.status &&
+          DateTime.now().difference(cached.time) < const Duration(seconds: 15)) {
+        CoreLog.w("抖音：刷新 $webRid 暂时受限，复用最近一次有效房间信息（$e）");
+        return cached.detail;
+      }
+      rethrow;
+    } finally {
+      _inFlightWebRid.remove(cacheKey);
+    }
+  }
+
+  Future<LiveRoomDetail> _fetchRoomDetailByWebRid(
+    String webRid, {
+    required bool login,
+  }) async {
     try {
       var result = await _getRoomDetailByWebRidApi(webRid, login: login);
       return result;
     } catch (e) {
       CoreLog.error(e);
     }
-    // 带登录没读到时照游客再读一次接口，登录失效不影响播放
+    // 带登录没读到时稍作退避再照游客读一次，避免瞬间连发触发频率风控
     if (login && cookie.isNotEmpty) {
+      await Future.delayed(const Duration(milliseconds: 350));
       try {
         CoreLog.w("抖音：带登录读直播间没成功，照游客再读一次");
         return await _getRoomDetailByWebRidApi(webRid, login: false);
@@ -272,6 +322,7 @@ class DouyinSite implements LiveSite, LiveRankSite {
         CoreLog.error(e);
       }
     }
+    await Future.delayed(const Duration(milliseconds: 350));
     return await _getRoomDetailByWebRidHtml(webRid);
   }
 
@@ -286,9 +337,13 @@ class DouyinSite implements LiveSite, LiveRankSite {
     // 读取房间信息
     var data = await _getRoomDataByApi(webRid, login: login);
 
-    var roomData = data["data"][0];
-    var userData = data["user"];
-    var roomId = roomData["id_str"].toString();
+    var rooms = data["data"];
+    if (rooms is! List || rooms.isEmpty || rooms[0] is! Map) {
+      throw CoreError("抖音接口未返回直播间数据（可能刷新过快触发限流，请稍后再试）");
+    }
+    var roomData = rooms[0] as Map;
+    var userData = data["user"] is Map ? data["user"] as Map : const {};
+    var roomId = roomData["id_str"]?.toString() ?? "";
     var mode = cookie.isEmpty
         ? "游客"
         : login
@@ -306,24 +361,44 @@ class DouyinSite implements LiveSite, LiveRankSite {
     //var userUniqueId = await _getUserUniqueId(webRid);
     var userUniqueId = generateRandomNumber(12).toString();
 
-    var owner = roomData["owner"];
+    var owner = roomData["owner"] is Map ? roomData["owner"] as Map : null;
 
     var roomStatus = (asT<int?>(roomData["status"]) ?? 0) == 2;
+    var coverUrls = roomData["cover"] is Map
+        ? roomData["cover"]["url_list"]
+        : null;
+    var ownerAvatarUrls = owner?["avatar_thumb"] is Map
+        ? owner!["avatar_thumb"]["url_list"]
+        : null;
+    var userAvatarUrls = userData["avatar_thumb"] is Map
+        ? userData["avatar_thumb"]["url_list"]
+        : null;
+    var viewStats = roomData["room_view_stats"] is Map
+        ? roomData["room_view_stats"] as Map
+        : null;
 
     // 主要是为了获取cookie,用于弹幕websocket连接
     var headers = await getRequestHeaders();
     return LiveRoomDetail(
       roomId: webRid,
-      title: roomData["title"].toString(),
-      cover: roomStatus ? roomData["cover"]["url_list"][0].toString() : "",
+      title: roomData["title"]?.toString() ?? "",
+      cover: roomStatus && coverUrls is List && coverUrls.isNotEmpty
+          ? coverUrls[0].toString()
+          : "",
       userName: roomStatus
-          ? owner["nickname"].toString()
-          : userData["nickname"].toString(),
+          ? (owner?["nickname"] ?? userData["nickname"] ?? "").toString()
+          : (userData["nickname"] ?? owner?["nickname"] ?? "").toString(),
       userAvatar: roomStatus
-          ? owner["avatar_thumb"]["url_list"][0].toString()
-          : userData["avatar_thumb"]["url_list"][0].toString(),
+          ? (ownerAvatarUrls is List && ownerAvatarUrls.isNotEmpty
+                ? ownerAvatarUrls[0].toString()
+                : (userAvatarUrls is List && userAvatarUrls.isNotEmpty
+                      ? userAvatarUrls[0].toString()
+                      : ""))
+          : (userAvatarUrls is List && userAvatarUrls.isNotEmpty
+                ? userAvatarUrls[0].toString()
+                : ""),
       online: roomStatus
-          ? asT<int?>(roomData["room_view_stats"]["display_value"]) ?? 0
+          ? asT<int?>(viewStats?["display_value"]) ?? 0
           : 0,
       status: roomStatus,
       url: "https://live.douyin.com/$webRid",
@@ -338,7 +413,7 @@ class DouyinSite implements LiveSite, LiveRankSite {
         anchorId: owner?["id_str"]?.toString() ?? "",
         secAnchorId: owner?["sec_uid"]?.toString() ?? "",
       ),
-      data: roomStatus ? roomData["stream_url"] : {},
+      data: roomStatus ? (roomData["stream_url"] ?? {}) : {},
       area: LiveRoomArea.douyin(data["partition_road_map"]),
     );
   }
@@ -348,30 +423,55 @@ class DouyinSite implements LiveSite, LiveRankSite {
   /// - 返回直播间信息
   Future<LiveRoomDetail> _getRoomDetailByWebRidHtml(String webRid) async {
     var roomData = await _getRoomDataByHtml(webRid);
-    var roomId = roomData["roomStore"]["roomInfo"]["room"]["id_str"].toString();
-    var userUniqueId = roomData["userStore"]["odin"]["user_unique_id"]
-        .toString();
+    var roomStore = roomData["roomStore"] is Map ? roomData["roomStore"] as Map : null;
+    var roomInfo = roomStore?["roomInfo"] is Map ? roomStore!["roomInfo"] as Map : null;
+    var room = roomInfo?["room"] is Map ? roomInfo!["room"] as Map : null;
+    if (room == null) {
+      throw CoreError("抖音网页未返回直播间数据（可能刷新过快触发限流，请稍后再试）");
+    }
+    var roomId = room["id_str"]?.toString() ?? "";
+    var userStore = roomData["userStore"] is Map ? roomData["userStore"] as Map : null;
+    var odin = userStore?["odin"] is Map ? userStore!["odin"] as Map : null;
+    var userUniqueId =
+        odin?["user_unique_id"]?.toString() ?? generateRandomNumber(12).toString();
 
-    var room = roomData["roomStore"]["roomInfo"]["room"];
-    var owner = room["owner"];
-    var anchor = roomData["roomStore"]["roomInfo"]["anchor"];
+    var owner = room["owner"] is Map ? room["owner"] as Map : null;
+    var anchor = roomInfo?["anchor"] is Map ? roomInfo!["anchor"] as Map : const {};
     var roomStatus = (asT<int?>(room["status"]) ?? 0) == 2;
+    var coverUrls = room["cover"] is Map ? room["cover"]["url_list"] : null;
+    var ownerAvatarUrls = owner?["avatar_thumb"] is Map
+        ? owner!["avatar_thumb"]["url_list"]
+        : null;
+    var anchorAvatarUrls = anchor["avatar_thumb"] is Map
+        ? anchor["avatar_thumb"]["url_list"]
+        : null;
+    var viewStats = room["room_view_stats"] is Map
+        ? room["room_view_stats"] as Map
+        : null;
 
     // 主要是为了获取cookie,用于弹幕websocket连接
     var headers = await getRequestHeaders();
 
     return LiveRoomDetail(
       roomId: webRid,
-      title: room["title"].toString(),
-      cover: roomStatus ? room["cover"]["url_list"][0].toString() : "",
+      title: room["title"]?.toString() ?? "",
+      cover: roomStatus && coverUrls is List && coverUrls.isNotEmpty
+          ? coverUrls[0].toString()
+          : "",
       userName: roomStatus
-          ? owner["nickname"].toString()
-          : anchor["nickname"].toString(),
+          ? (owner?["nickname"] ?? anchor["nickname"] ?? "").toString()
+          : (anchor["nickname"] ?? owner?["nickname"] ?? "").toString(),
       userAvatar: roomStatus
-          ? owner["avatar_thumb"]["url_list"][0].toString()
-          : anchor["avatar_thumb"]["url_list"][0].toString(),
+          ? (ownerAvatarUrls is List && ownerAvatarUrls.isNotEmpty
+                ? ownerAvatarUrls[0].toString()
+                : (anchorAvatarUrls is List && anchorAvatarUrls.isNotEmpty
+                      ? anchorAvatarUrls[0].toString()
+                      : ""))
+          : (anchorAvatarUrls is List && anchorAvatarUrls.isNotEmpty
+                ? anchorAvatarUrls[0].toString()
+                : ""),
       online: roomStatus
-          ? asT<int?>(room["room_view_stats"]["display_value"]) ?? 0
+          ? asT<int?>(viewStats?["display_value"]) ?? 0
           : 0,
       status: roomStatus,
       url: "https://live.douyin.com/$webRid",
@@ -386,10 +486,10 @@ class DouyinSite implements LiveSite, LiveRankSite {
         anchorId: owner?["id_str"]?.toString() ?? "",
         secAnchorId: owner?["sec_uid"]?.toString() ?? "",
       ),
-      data: roomStatus ? room["stream_url"] : {},
+      data: roomStatus ? (room["stream_url"] ?? {}) : {},
       // 网页里的 roomInfo 和接口的 data 是同一份
       area: LiveRoomArea.douyin(
-        roomData["roomStore"]["roomInfo"]["partition_road_map"],
+        roomInfo?["partition_road_map"],
       ),
     );
   }
@@ -435,6 +535,9 @@ class DouyinSite implements LiveSite, LiveRankSite {
   /// - [webRid] 直播间RID
   Future<Map> _getRoomDataByHtml(String webRid) async {
     var dyCookie = await _getWebCookie(webRid);
+    if (dyCookie.isEmpty) {
+      dyCookie = kDefaultCookie;
+    }
     var result = await HttpClient.instance.getText(
       "https://live.douyin.com/$webRid",
       queryParameters: {},
@@ -486,7 +589,7 @@ class DouyinSite implements LiveSite, LiveRankSite {
       header: requestHeader,
     );
 
-    if (result is! Map) {
+    if (result is! Map || result["data"] is! Map) {
       throw Exception("抖音返回的数据格式不对".t);
     }
 
